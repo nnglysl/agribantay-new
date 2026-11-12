@@ -210,7 +210,7 @@ final class PoultryHouseFoundationReadiness
             }
             // MariaDB always uses the scoped audit. A restricted MySQL runtime may use it too.
             $routine = $one('SELECT SECURITY_TYPE,SQL_DATA_ACCESS FROM information_schema.ROUTINES WHERE ROUTINE_SCHEMA=DATABASE() AND ROUTINE_NAME=? AND ROUTINE_TYPE=?', [self::AUDIT_PROCEDURE, 'PROCEDURE']);
-            if (! $routine || $routine->SECURITY_TYPE !== 'DEFINER' || $routine->SQL_DATA_ACCESS !== 'READS SQL DATA') {
+            if (! $routine || $routine->SECURITY_TYPE !== self::auditSecurityType($engine) || $routine->SQL_DATA_ACCESS !== 'READS SQL DATA') {
                 throw new PoultryHouseFoundationException('safeguard_audit_contract');
             }
             $statement = $db->getPdo()->query('CALL '.self::AUDIT_PROCEDURE.'()');
@@ -231,6 +231,17 @@ final class PoultryHouseFoundationReadiness
     public static function contractId(string $engine): string
     {
         return hash('sha256', json_encode([self::triggerContract($engine), self::checksFor($engine)], JSON_THROW_ON_ERROR));
+    }
+
+    /**
+     * Hostinger Premium permits routine creation but not DEFINER execution.
+     * The MariaDB audit runs as its caller and keeps the CURRENT_USER()
+     * trigger-definer check below: a different or metadata-restricted caller
+     * fails closed.
+     */
+    public static function auditSecurityType(string $engine): string
+    {
+        return $engine === 'mariadb' ? 'INVOKER' : 'DEFINER';
     }
 
     private static function checksFor(string $engine): array
@@ -263,7 +274,7 @@ final class PoultryHouseFoundationReadiness
         $checkSql = implode(' OR ', $checks);
         $id = self::contractId($engine);
 
-        return 'CREATE PROCEDURE '.self::AUDIT_PROCEDURE."() SQL SECURITY DEFINER READS SQL DATA
+        return 'CREATE PROCEDURE '.self::AUDIT_PROCEDURE.'() SQL SECURITY '.self::auditSecurityType($engine)." READS SQL DATA
             BEGIN
                 SELECT (COUNT(*)=4 AND (SELECT COUNT(*) FROM information_schema.CHECK_CONSTRAINTS
                     WHERE CONSTRAINT_SCHEMA=DATABASE() AND ($checkSql))=$checkCount) AS safeguards_ok,'$id' AS contract_id

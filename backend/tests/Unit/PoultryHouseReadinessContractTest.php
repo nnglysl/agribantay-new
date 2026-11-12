@@ -32,4 +32,14 @@ final class PoultryHouseReadinessContractTest extends TestCase
             $this->assertFalse(Readiness::validHistory($engine, $other));
         }
     }
+
+    public function test_mariadb_audit_uses_invoker_without_weakening_the_shared_trigger_definer_check(): void
+    {
+        $sql = Readiness::auditProcedureSql('mariadb');
+
+        $this->assertSame('INVOKER', Readiness::auditSecurityType('mariadb'));
+        $this->assertStringContainsString('SQL SECURITY INVOKER READS SQL DATA', $sql);
+        $this->assertStringContainsString('DEFINER=CURRENT_USER()', $sql);
+        $this->assertSame('DEFINER', Readiness::auditSecurityType('mysql'));
+    }
 }
