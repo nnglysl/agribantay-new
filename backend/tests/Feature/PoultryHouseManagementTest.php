@@ -130,6 +130,24 @@ class PoultryHouseManagementTest extends PoultryHouseManagementTestCase
         $this->assertSame(0, DB::table('sensors')->where('poultry_house_id', $first)->count());
     }
 
+    public function test_add_retry_rejects_smaller_or_larger_batch_counts_for_the_same_request(): void
+    {
+        $farm = $this->createRegisteredFarm(2);
+        $requestId = (string) Str::uuid();
+        $this->postJson($this->url($farm), ['request_id' => $requestId, 'count' => 2])->assertCreated();
+        $this->postJson($this->url($farm), ['request_id' => (string) Str::uuid(), 'count' => 1])->assertCreated();
+        $before = [ActivityLog::count(), (int) $farm->fresh()->last_house_number];
+
+        $this->postJson($this->url($farm), ['request_id' => $requestId, 'count' => 1])
+            ->assertStatus(409)->assertSee('does not match its original house count');
+        $this->postJson($this->url($farm), ['request_id' => $requestId, 'count' => 3])
+            ->assertStatus(409)->assertSee('does not match its original house count');
+        $this->postJson($this->url($farm), ['request_id' => $requestId, 'count' => 2])
+            ->assertOk()->assertJsonPath('data.replayed', true)->assertJsonCount(2, 'data.houses');
+
+        $this->assertSame($before, [ActivityLog::count(), (int) $farm->fresh()->last_house_number]);
+    }
+
     public static function statuses(): array
     {
         return [['Active'], ['Inactive']];
@@ -199,17 +217,63 @@ class PoultryHouseManagementTest extends PoultryHouseManagementTestCase
         }
     }
 
-    public function test_legacy_inventory_and_farm_only_devices_are_never_inferred_or_populated(): void
+    public function test_super_admin_can_atomically_initialize_an_empty_legacy_farm_from_the_actual_manual_count(): void
     {
         $before = $this->device->getAttributes();
         $this->getJson($this->url($this->a))->assertOk()->assertJsonPath('data.inventory_status', 'unverified')
-            ->assertJsonPath('data.can_manage', false)->assertJsonCount(0, 'data.houses');
-        $this->postJson($this->url($this->a), ['request_id' => (string) Str::uuid()])->assertStatus(409);
-        $this->assertSame(0, DB::table('poultry_houses')->count());
-        $this->assertSame(0, DB::table('poultry_house_initializations')->count());
+            ->assertJsonPath('data.can_manage', true)->assertJsonCount(0, 'data.houses');
+        $requestId = (string) Str::uuid();
+        $this->postJson($this->url($this->a), ['request_id' => $requestId, 'count' => 3])->assertCreated()
+            ->assertJsonPath('data.houses.0.name', 'House 1')->assertJsonPath('data.houses.2.name', 'House 3');
+        $this->assertSame([1, 2, 3], DB::table('poultry_houses')->where('farm_id', $this->a->id)
+            ->orderBy('house_number')->pluck('house_number')->map(fn ($number) => (int) $number)->all());
+        $evidence = DB::table('poultry_house_initializations')->where('farm_id', $this->a->id)->first();
+        $this->assertSame('verified_population', $evidence->source);
+        $this->assertSame(3, (int) $evidence->initial_house_count);
+        $this->assertSame($requestId, $evidence->operation_id);
+        $this->assertSame($this->admin->id, (int) $evidence->verified_by);
+        $this->assertSame('super_admin', $evidence->verifier_role);
+        $this->assertNotNull($this->a->fresh()->house_inventory_verified_at);
+        $this->assertSame(3, (int) $this->a->fresh()->last_house_number);
+        $this->assertSame(1, ActivityLog::where('action', 'Initialized Poultry Houses')->where('details', 'like', '%request '.$requestId)->count());
+        $this->postJson($this->url($this->a), ['request_id' => (string) Str::uuid(), 'count' => 2])->assertCreated()
+            ->assertJsonPath('data.houses.0.name', 'House 4')->assertJsonPath('data.houses.1.name', 'House 5');
         $this->assertEquals($before, $this->device->fresh()->getAttributes());
-        $this->assertSame(0, (int) $this->a->fresh()->last_house_number);
+        $this->assertSame(5, (int) $this->a->fresh()->last_house_number);
         $this->getJson('/api/admin/farms/'.$this->a->id)->assertOk()->assertJsonPath('data.id', $this->a->id);
+    }
+
+    public function test_legacy_inventory_initialization_remains_super_admin_only(): void
+    {
+        $staff = $this->user('admin');
+        $this->actingAs($staff, 'sanctum');
+        $this->getJson($this->url($this->a))->assertOk()->assertJsonPath('data.can_manage', false);
+        $this->postJson($this->url($this->a), ['request_id' => (string) Str::uuid(), 'count' => 2])->assertStatus(409);
+        $this->assertSame(0, DB::table('poultry_houses')->where('farm_id', $this->a->id)->count());
+        $this->assertSame(0, DB::table('poultry_house_initializations')->where('farm_id', $this->a->id)->count());
+    }
+
+    public function test_legacy_initialization_rolls_back_houses_evidence_and_audits_together(): void
+    {
+        $requestId = (string) Str::uuid();
+        $before = ActivityLog::count();
+        ActivityLog::creating(function ($log) {
+            if ($log->action === 'Added Poultry House') {
+                throw new \RuntimeException('Synthetic legacy house audit failure');
+            }
+        });
+        try {
+            $this->postJson($this->url($this->a), ['request_id' => $requestId, 'count' => 2])->assertStatus(500);
+        } finally {
+            ActivityLog::flushEventListeners();
+        }
+        $this->assertSame(0, DB::table('poultry_houses')->where('farm_id', $this->a->id)->count());
+        $this->assertSame(0, DB::table('poultry_house_initializations')->where('farm_id', $this->a->id)->count());
+        $this->assertSame(0, (int) $this->a->fresh()->last_house_number);
+        $this->assertNull($this->a->fresh()->house_inventory_verified_at);
+        $this->assertSame($before, ActivityLog::count());
+        $this->postJson($this->url($this->a), ['request_id' => $requestId, 'count' => 2])->assertCreated()
+            ->assertJsonPath('data.houses.0.name', 'House 1')->assertJsonPath('data.houses.1.name', 'House 2');
     }
 
     public function test_nested_membership_and_immutable_identity_have_no_rename_or_delete_path(): void

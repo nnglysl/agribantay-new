@@ -69,7 +69,7 @@ async function render(role = 'admin') {
 }
 try {
   await render()
-  assert(document.body.textContent.includes('House not selected (legacy)') && !document.body.textContent.includes(devices[0].device_key), 'Legacy farm assignment never invents a house or reveals a key')
+  assert(document.body.textContent.includes('No house assigned') && !document.body.textContent.includes(devices[0].device_key), 'Legacy farm assignment never invents a house or reveals a key')
   await open()
   assert(farmSelect().value === '' && houseSelect().value === '' && save().disabled, 'Both choices start empty even for an assigned farm')
   await select(1)

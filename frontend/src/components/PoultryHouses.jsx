@@ -130,8 +130,8 @@ function HouseInventory({ farmId, readOnly }) {
       {canManage && addDialog && <div className="ph-modal-backdrop" role="presentation" onMouseDown={() => !busy && setAddDialog(false)}>
         <div className="ph-modal" role="dialog" aria-modal="true" aria-labelledby="ph-add-title" onMouseDown={event => event.stopPropagation()}>
           <h3 id="ph-add-title">Add poultry houses</h3>
-          <p>Choose how many new houses to add. Names are assigned in sequence and saved together.</p>
-          <label>Number of houses<input type="number" min="1" max="100" step="1" value={houseCount} onChange={event => setHouseCount(event.target.value)} autoFocus disabled={busy} /></label>
+          <p>Enter the number of additional houses to add. Names are assigned in sequence and saved together.</p>
+          <label>Number of additional houses<input type="number" min="1" max="100" step="1" value={houseCount} onChange={event => setHouseCount(event.target.value)} autoFocus disabled={busy} /></label>
           <div className="ph-actions"><button type="button" onClick={() => setAddDialog(false)} disabled={busy}>Cancel</button><button className="ph-primary" type="button" onClick={confirmAdd} disabled={busy}>{busy ? 'Saving…' : 'Confirm and save'}</button></div>
         </div>
       </div>}

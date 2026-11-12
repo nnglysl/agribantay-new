@@ -67,6 +67,16 @@ class PoultryHouseService
             'House numbering information is inconsistent. Request an inventory review before making changes.');
     }
 
+    /** A pre-feature farm may be initialized once by a Super Admin's recorded inventory. */
+    private function canInitializeLegacyInventory(User $actor, Farm $farm): bool
+    {
+        return $actor->role === 'super_admin'
+            && ! DB::table('poultry_house_initializations')->where('farm_id', $farm->id)->exists()
+            && ! DB::table('poultry_houses')->where('farm_id', $farm->id)->exists()
+            && (int) $farm->last_house_number === 0
+            && $farm->house_inventory_verified_at === null;
+    }
+
     private function summary(object $house): array
     {
         return ['id' => (int) $house->id, 'house_number' => (int) $house->house_number,
@@ -100,7 +110,8 @@ class PoultryHouseService
             ->orderBy('s.id')->get(['s.id', 's.poultry_house_id', 's.label', 's.sensor_code', 's.status'])->groupBy('poultry_house_id');
 
         return ['farm_id' => $farmId, 'available' => true, 'inventory_status' => $status,
-            'can_manage' => $verified && in_array($actor->role, ['admin', 'super_admin'], true),
+            'can_manage' => ($verified && in_array($actor->role, ['admin', 'super_admin'], true))
+                || $this->canInitializeLegacyInventory($actor, $farm),
             'message' => $status === 'dummy_approved' ? DummyHouseInventory::MESSAGE
                 : ($verified ? null : 'House inventory has not been verified. Existing farm monitoring remains available.'),
             'houses' => $houses->map(fn ($house) => $this->summary($house) + [
@@ -146,9 +157,12 @@ class PoultryHouseService
             function ($farm) use ($actor, $callback) {
                 abort_unless($farm, 404);
                 $current = $this->actor($actor, true, true);
-                $this->requireVerified($farm);
+                $legacyInitialization = $this->canInitializeLegacyInventory($current, $farm);
+                if (! $legacyInitialization) {
+                    $this->requireVerified($farm);
+                }
 
-                return $callback($current, $farm);
+                return $callback($current, $farm, $legacyInitialization);
             }), 3);
     }
 
@@ -157,12 +171,20 @@ class PoultryHouseService
         abort_unless(Str::isUuid($requestId), 422, 'A valid creation request ID is required.');
         abort_unless($count >= 1 && $count <= 100, 422, 'Select between 1 and 100 houses.');
 
-        return $this->manage($actor, $farmId, function ($current, $farm) use ($requestId, $count) {
+        return $this->manage($actor, $farmId, function ($current, $farm, bool $legacyInitialization) use ($requestId, $count) {
             $existing = DB::table('poultry_houses')->where('farm_id', $farm->id)->where('creation_request_id', $requestId)->first();
             if ($existing) {
-                $houses = DB::table('poultry_houses')->where('farm_id', $farm->id)
-                    ->whereBetween('house_number', [$existing->house_number, $existing->house_number + $count - 1])
-                    ->orderBy('house_number')->get();
+                $nearby = DB::table('poultry_houses')->where('farm_id', $farm->id)
+                    ->whereBetween('house_number', [$existing->house_number, $existing->house_number + 99])
+                    ->orderBy('house_number')->get()->keyBy('house_number');
+                $houses = collect([$existing]);
+                for ($offset = 1; $offset < 100; $offset++) {
+                    $house = $nearby->get($existing->house_number + $offset);
+                    if (! $house || $house->creation_request_id !== Uuid::uuid5($requestId, 'house-'.$offset)->toString()) {
+                        break;
+                    }
+                    $houses->push($house);
+                }
                 abort_unless($houses->count() === $count, 409, 'This creation request does not match its original house count.');
                 return ['house' => $this->summary($existing), 'houses' => $houses->map(fn ($house) => $this->summary($house))->all(), 'replayed' => true];
             }
@@ -180,7 +202,20 @@ class PoultryHouseService
             }
             DB::table('poultry_houses')->insert($rows);
             $lastNumber = $firstNumber + $count - 1;
-            $farm->forceFill(['last_house_number' => $lastNumber])->save();
+            if ($legacyInitialization) {
+                $manifest = DB::table('poultry_houses')->where('farm_id', $farm->id)->orderBy('house_number')
+                    ->get(['id', 'house_number']);
+                DB::table('poultry_house_initializations')->insert(['farm_id' => $farm->id, 'operation_id' => $requestId,
+                    'source' => 'verified_population', 'initial_house_count' => $count,
+                    'verification_reference' => 'Manual Super Admin inventory verification',
+                    'manifest_sha256' => hash('sha256', $manifest->toJson()), 'verified_by' => $current->id,
+                    'verifier_role' => $current->role, 'completed_at' => $now]);
+                $farm->forceFill(['last_house_number' => $lastNumber, 'house_inventory_verified_at' => $now])->save();
+                $this->audit($current, 'Initialized Poultry Houses', $farm,
+                    'Manually verified and created House 1'.($count === 1 ? '' : ' through House '.$lastNumber).'; request '.$requestId);
+            } else {
+                $farm->forceFill(['last_house_number' => $lastNumber])->save();
+            }
             $this->audit($current, 'Added Poultry House', $farm,
                 'Added House '.$firstNumber.($count === 1 ? '' : ' through House '.$lastNumber).'; request '.$requestId);
             $houses = DB::table('poultry_houses')->where('farm_id', $farm->id)->whereBetween('house_number', [$firstNumber, $lastNumber])

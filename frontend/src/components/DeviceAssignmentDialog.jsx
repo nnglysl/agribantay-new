@@ -18,6 +18,7 @@ export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, o
   const [farmQuery, setFarmQuery] = useState('')
   const [farmIndex, setFarmIndex] = useState(-1)
   const dialog = useRef(null)
+  const farmCombobox = useRef(null)
   const submitting = useRef(false)
   useEffect(() => {
     const previous = document.activeElement
@@ -61,6 +62,30 @@ export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, o
     return farms.filter(farm => [farm.farm_name, farm.barangay, farm.address].some(value => String(value || '').toLowerCase().includes(query)))
   }, [farms, farmQuery])
   const selectedFarm = farms.find(farm => String(farm.id) === farmId)
+  useEffect(() => {
+    if (!farmOpen) return
+    const updateFarmListPosition = () => {
+      const bounds = farmCombobox.current?.getBoundingClientRect()
+      if (!bounds) return
+      const spaceBelow = window.innerHeight - bounds.bottom - 12
+      const spaceAbove = bounds.top - 12
+      const opensAbove = spaceBelow < 160 && spaceAbove > spaceBelow
+      const availableHeight = Math.min(220, Math.max(0, opensAbove ? spaceAbove : spaceBelow))
+      const top = opensAbove ? Math.max(8, bounds.top - availableHeight - 4) : bounds.bottom + 4
+      farmCombobox.current.style.setProperty('--farm-list-left', `${Math.max(8, bounds.left)}px`)
+      farmCombobox.current.style.setProperty('--farm-list-top', `${top}px`)
+      farmCombobox.current.style.setProperty('--farm-list-width', `${Math.min(bounds.width, window.innerWidth - Math.max(8, bounds.left) - 8)}px`)
+      farmCombobox.current.style.setProperty('--farm-list-max-height', `${availableHeight}px`)
+    }
+    updateFarmListPosition()
+    window.addEventListener('resize', updateFarmListPosition)
+    const currentDialog = dialog.current
+    currentDialog?.addEventListener('scroll', updateFarmListPosition)
+    return () => {
+      window.removeEventListener('resize', updateFarmListPosition)
+      currentDialog?.removeEventListener('scroll', updateFarmListPosition)
+    }
+  }, [farmOpen, matches.length])
   const farmKeyDown = event => {
     if (event.key === 'Escape') { setFarmOpen(false); return }
     if (event.key === 'ArrowDown') { event.preventDefault(); setFarmOpen(true); setFarmIndex(index => Math.min(index + 1, matches.length - 1)); return }
@@ -102,11 +127,11 @@ export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, o
   return <div className="device-assignment-overlay" onClick={dismiss}>
     <form className="device-assignment-dialog" ref={dialog} role="dialog" aria-modal="true" aria-labelledby="device-assignment-title" aria-busy={busy} tabIndex={-1} onSubmit={save} onClick={event => event.stopPropagation()} onKeyDown={keyDown}>
       <div className="device-assignment-heading"><h3 id="device-assignment-title">Assign {device.device_name}</h3><button type="button" aria-label="Close assignment" disabled={busy} onClick={dismiss}>&times;</button></div>
-      <p>Current assignment: {device.farm_name || 'Unassigned'}{device.farm_id ? ` · ${device.house_name || 'No house selected'}` : ''}.</p>
+      <p>Current assignment: {device.farm_name || 'Unassigned'}{device.farm_id ? ` · ${device.house_name || 'No house assigned'}` : ''}.</p>
       <p>Select a farm and house to continue.</p>
       {error && <p className="device-assignment-error" role="alert">{error}</p>}
       <label htmlFor="device-assignment-farm">Farm *</label>
-      <div className="device-assignment-combobox">
+      <div className="device-assignment-combobox" ref={farmCombobox}>
         <input id="device-assignment-farm" role="combobox" aria-expanded={farmOpen} aria-controls="device-assignment-farm-list" aria-autocomplete="list" autoComplete="off" value={farmOpen ? farmQuery : (selectedFarm?.farm_name || '')} placeholder="Type to find a farm" disabled={busy || retry || stale || !!confirmation} onFocus={() => { setFarmQuery(selectedFarm?.farm_name || ''); setFarmOpen(true) }} onChange={event => { setFarmQuery(event.target.value); setFarmOpen(true); setFarmIndex(-1) }} onKeyDown={farmKeyDown} />
         {farmOpen && <div id="device-assignment-farm-list" role="listbox" className="device-assignment-farm-list">{matches.length ? matches.map((farm, index) => <button type="button" role="option" aria-selected={String(farm.id) === farmId} className={index === farmIndex ? 'is-active' : ''} key={farm.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseFarm(String(farm.id))}><strong>{farm.farm_name}</strong>{(farm.barangay || farm.address) && <small>{farm.barangay || farm.address}</small>}</button>) : <p>No matching farms found</p>}</div>}
       </div>

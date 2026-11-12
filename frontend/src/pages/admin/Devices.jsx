@@ -324,7 +324,7 @@ export default function Devices() {
                         ? <span style={s.metaStrong}>{d.farm_name}</span>
                         : <span style={s.metaMuted}>Unassigned</span>}
                     </td>
-                    <td style={s.td}>{d.house_name || (d.farm_id ? 'House not selected (legacy)' : '—')}</td>
+                    <td style={s.td}>{d.house_name || (d.farm_id ? 'No house assigned' : 'Unassigned')}</td>
                     <td style={s.td}><StatusPill device={d} /></td>
                     <td style={s.td}>{d.last_seen_at || '—'}</td>
                     <td style={s.td}>{d.installed_at || '—'}</td>
@@ -519,7 +519,7 @@ function DeviceDetailsModal({ device, onClose }) {
             <dd>{device.farm_name || 'Unassigned'}</dd>
           </div>
           <div>
-            <dt>Poultry House</dt><dd>{device.house_name || (device.farm_id ? 'House not selected (legacy)' : '—')}</dd>
+            <dt>Poultry House</dt><dd>{device.house_name || (device.farm_id ? 'No house assigned' : 'Unassigned')}</dd>
           </div><div>
             <dt>Device State</dt>
             <dd>{device.status}</dd>
