@@ -26,12 +26,7 @@ use Illuminate\Validation\ValidationException;
  */
 class GeneratedReportService
 {
-    // Retired request types remain in the current frozen-report format until
-    // a separately reviewed policy for newly generated snapshots replaces it.
-    // This reporting compatibility does not enable their operational workflow.
-    private const ADMIN_SERVICE_TYPES = ['Odor Control Request', 'Fly Control Request'];
-
-    private const VET_SERVICE_TYPES = ServiceTypes::VET;
+    private const SERVICE_TYPES = ServiceTypes::VET;
 
     /**
      * $reportType is the PERIOD kind the user chose — Daily, Weekly, Monthly
@@ -226,7 +221,7 @@ class GeneratedReportService
             ])
             ->values();
 
-        $serviceQuery = fn () => ServiceRequest::whereIn('service_type', self::ADMIN_SERVICE_TYPES)->whereBetween(DB::raw(ReportPeriod::SERVICE_DATE), [$from, $to]);
+        $serviceQuery = fn () => ServiceRequest::whereIn('service_type', self::SERVICE_TYPES)->whereBetween(DB::raw(ReportPeriod::SERVICE_DATE), [$from, $to]);
 
         $totalServiceRequests = $serviceQuery()->count();
         $completedServiceRequests = $serviceQuery()->where('status', 'Completed')->count();
@@ -367,7 +362,7 @@ class GeneratedReportService
         // Vet-side data — combined across every veterinarian (not scoped to
         // one assignee), so the archived monthly report is a genuinely
         // municipal-wide record covering both the admin and vet sides.
-        $vetQuery = fn () => ServiceRequest::whereIn('service_type', self::VET_SERVICE_TYPES)->whereBetween(DB::raw(ReportPeriod::SERVICE_DATE), [$from, $to]);
+        $vetQuery = fn () => ServiceRequest::whereIn('service_type', self::SERVICE_TYPES)->whereBetween(DB::raw(ReportPeriod::SERVICE_DATE), [$from, $to]);
 
         $vetTotalCompleted = $vetQuery()->where('status', 'Completed')->count();
         $vetFarmsCovered = $vetQuery()->where('status', 'Completed')->distinct('farm_id')->count('farm_id');

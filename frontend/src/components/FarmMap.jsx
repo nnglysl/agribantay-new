@@ -26,30 +26,11 @@ const statusColor = {
   'Pending Setup': '#9ca3af',
 }
 
-const REQUEST_COLORS = {
-  odor: serviceTypeBadgeStyle('Odor Control').color,
-  fly: serviceTypeBadgeStyle('Fly Control').color,
-  none: '#d4d8cf',
-}
-
-function requestTypeColor(type = '') {
-  return /fly/i.test(type) ? REQUEST_COLORS.fly : REQUEST_COLORS.odor
-}
-
-// `service_type` is what the API actually sends (e.g. "Odor Control
-// Request"); `request_type`/`type` are kept as fallbacks for any caller
-// still using an older shape.
-function requestTypeOf(r) {
-  return r.request_type || r.type || r.service_type || ''
-}
-
-function isOdorRequest(r) {
-  return /odor/i.test(requestTypeOf(r))
-}
-
-function isFlyRequest(r) {
-  return /fly/i.test(requestTypeOf(r))
-}
+const REQUEST_COLORS = { odor: serviceTypeBadgeStyle('Odor Control').color, fly: serviceTypeBadgeStyle('Fly Control').color, none: '#d4d8cf' }
+const requestTypeColor = type => /fly/i.test(type) ? REQUEST_COLORS.fly : REQUEST_COLORS.odor
+const requestTypeOf = r => r.request_type || r.type || r.service_type || ''
+const isOdorRequest = r => /odor/i.test(requestTypeOf(r))
+const isFlyRequest = r => /fly/i.test(requestTypeOf(r))
 
 function inspectionTypeColor(type) {
   return type === 'Follow-up' ? '#d9880f' : '#2c8047'
@@ -96,9 +77,9 @@ export default function FarmMap({
   const [tabMode, setTabMode] = useState('alerts')
   const mode = isNeedsAttention ? 'alerts' : tabMode
   const setMode = setTabMode
+  const [requestSubTab, setRequestSubTab] = useState('odor')
   // Sub-tab within the "Service Requests" main tab — Odor Control / Fly
   // Control are no longer separate top-level tabs, just a nested switch.
-  const [requestSubTab, setRequestSubTab] = useState('odor')
   const [visibleCount, setVisibleCount] = useState(3)
 
   useEffect(() => {
@@ -369,18 +350,8 @@ export default function FarmMap({
           <div style={styles.sideTabs}>
             <button onClick={() => setMode('alerts')} style={{ ...styles.sideTab, ...(mode === 'alerts' ? styles.sideTabActive : {}) }}>Alerts</button>
             <button onClick={() => setMode('inspection')} style={{ ...styles.sideTab, ...(mode === 'inspection' ? styles.sideTabActive : {}) }}>Inspections</button>
-            {onSeeAllServiceRequests && <button onClick={() => setMode('requests')} style={{ ...styles.sideTab, ...(mode === 'requests' ? styles.sideTabActive : {}) }}>Service Requests</button>}
           </div>
         </div>
-
-        {mode === 'requests' && (
-          <div style={styles.subTabsWrap}>
-            <div style={styles.sideTabs}>
-              <button onClick={() => setRequestSubTab('odor')} style={{ ...styles.sideTab, ...(requestSubTab === 'odor' ? styles.sideTabActive : {}) }}>Odor Control</button>
-              <button onClick={() => setRequestSubTab('fly')} style={{ ...styles.sideTab, ...(requestSubTab === 'fly' ? styles.sideTabActive : {}) }}>Fly Control</button>
-            </div>
-          </div>
-        )}
 
         <div style={styles.sideHead}>
           <div style={styles.sideHeadLeft}>

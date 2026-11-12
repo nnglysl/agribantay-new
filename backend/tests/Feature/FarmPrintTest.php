@@ -100,7 +100,7 @@ class FarmPrintTest extends TestCase
         SensorReading::insert(array_fill(0,3,['farm_id'=>$this->farm->id,'ammonia'=>10,'created_at'=>'2026-10-31 01:00:00']));
         config(['farm_print.max_preview_rows'=>2]);
         $response=$this->postJson($this->url('preview'),['sections'=>['readings'],'date_mode'=>'all'])->assertUnprocessable()->assertJsonValidationErrors('sections');
-        $this->assertStringContainsString('no records were truncated',$response->json('errors.sections.0'));
+        $this->assertSame('This report contains too many records to preview at once. Please select a shorter date range.',$response->json('errors.sections.0'));
     }
     public function test_tickets_are_bound_to_actor_role_farm_selection_and_expiry(): void
     {
@@ -110,13 +110,12 @@ class FarmPrintTest extends TestCase
         $this->actingAs($this->staff,'sanctum');$p['ticket']='forged';$this->batch($p,'readings')->assertUnprocessable();
         $p=$this->prepare(['readings']);$this->travel(31)->minutes();$this->batch($p,'readings')->assertStatus(409);
     }
-    public function test_staff_cannot_print_vet_records_and_super_admin_preserves_authorized_vet_and_retired_statuses(): void
+    public function test_service_printing_excludes_retired_records(): void
     {
         $this->service('Odor Control Request','Scheduled');$this->service('Fly Control Request','Completed');
         $this->service('Farm Biosecurity Request','Pending');$this->service('Blood Test Request','Completed');$this->service('Odor Control Request','Completed',$this->other);
-        $p=$this->prepare(['services']);$this->assertSame(2,$p['streams']['services']['total']);
-        $this->batch($p,'services')->assertOk()->assertJsonPath('data.items.0.status','Scheduled')->assertJsonPath('data.items.0.is_retired',true);
-        $this->actingAs($this->super,'sanctum');$p=$this->prepare(['services']);$this->assertSame(4,$p['streams']['services']['total']);
+        $p=$this->prepare(['services']);$this->assertSame(0,$p['streams']['services']['total']);
+        $this->actingAs($this->super,'sanctum');$p=$this->prepare(['services']);$this->assertSame(2,$p['streams']['services']['total']);
     }
     public function test_documents_are_metadata_only_and_latest_status_does_not_invent_approval(): void
     {

@@ -25,7 +25,7 @@ try {
     if(options.signal?.aborted){const error=Error('Canceled');error.code='ERR_CANCELED';throw error}
     if(captured.fail&&url.endsWith('/print-batch')){const error=Error('Synthetic batch failure');error.response={status:503,data:{message:'Synthetic batch failure; nothing printed.'}};throw error}
     if(url.endsWith('/print-preview')){
-      if(captured.oversized){const error=Error('Oversized report');error.response={status:422,data:{errors:{sections:['This selection contains 20001 rows. Browser preview supports up to 20000 rows per document to protect browser memory. Narrow the date range or select fewer sections; no records were truncated.']}}};throw error}
+      if(captured.oversized){const error=Error('Oversized report');error.response={status:422,data:{errors:{sections:['This report contains too many records to preview at once. Please select a shorter date range.']}}};throw error}
       const fixture=makePrintFixture({farmId:Number(url.split('/')[3]),sections:body.sections,role:getRole(),count:captured.count,mode:captured.mode,range:{mode:body.date_mode,from:body.from||null,to:body.to||null}})
       if(captured.longHistory){fixture.records.inspections=Array.from({length:65},(_,i)=>({...fixture.records.inspections[0],id:i+1,findings:`Recorded inspection ${i+1}: `+'Historical findings retained in full. '.repeat(6)}));fixture.manifest.total_rows+=63;fixture.manifest.streams.inspections={total:65,max_id:65}}
       fixture.manifest.ticket='private-fixture-ticket-'+tickets.size;tickets.set(fixture.manifest.ticket,fixture);return {data:{data:fixture.manifest}}
@@ -51,10 +51,10 @@ try {
   assert(calls.filter(call=>call.url.endsWith('/print-batch')&&call.body.section==='readings').length===3,'Controlled 500-row batching')
   assert(doc().querySelectorAll('h2').length===12&&Object.keys(PRINT_SECTIONS).every(key=>calls.find(call=>call.url.endsWith('/print-preview')).body.sections.includes(key)),'Every available section requested and rendered')
   assert(doc().querySelector('.rl-head')&&doc().querySelectorAll('.rl-brand img').length===2&&doc().querySelector('.print-signatures'),'Shared Reports branding and footer')
-  assert(doc().querySelectorAll('[data-section="inspections"] tbody tr').length===2&&doc().body.textContent.includes('Historical retired service: Odor Control Request')&&!doc().body.textContent.includes('Blood Test Request'),'Complete original Staff records retain role-specific service history')
+  assert(doc().querySelectorAll('[data-section="inspections"] tbody tr').length===2&&!doc().body.textContent.includes('Odor Control Request')&&!doc().body.textContent.includes('Blood Test Request'),'Staff print excludes service-request history')
   passed.push('Complete verified batches produce sensor summaries and all original permitted history with Reports branding')
   let prints=0;frame().contentWindow.print=()=>{prints++};click('Print');await sleep(20)
-  assert(prints===1&&text().includes('If you cancel its dialog')&&frame(),'Print invokes frame native-print entry point and preserves canceled preview')
+  assert(prints===1&&!text().includes('If you cancel its dialog')&&frame(),'Print invokes frame native-print entry point and preserves canceled preview without extra messaging')
   passed.push('Print action invokes the isolated document window and retains preview after dialog cancellation')
   setField('[aria-label="Print date range"]','custom');await sleep(20);setField('[aria-label="Print From Date"]','2026-11-02');setField('[aria-label="Print To Date"]','2026-11-01');await sleep(20)
   const before=calls.length;click('Preview');await wait(()=>document.querySelector('.fp-error'));assert(calls.length===before&&!frame(),'Reversed date range must fail before requests')
@@ -71,7 +71,7 @@ try {
   passed.push('Offline, unassigned, missing-compliance dates and another selected farm have honest isolated states')
   control.documents=false;await open();assert(!document.querySelector('.fp-warning'),'No unavailable-source warning in the default view');await preview();assert(document.querySelector('.fp-warning')?.textContent.includes('Control Document Records'),'Unavailable sources disclosed with the preview');assert(!doc().querySelector('[aria-label="Control Document Records"]'),'Unavailable section not printed');click('Cancel');control.documents=true
   control.mode='empty';await open();await preview();assert(doc().body.textContent.includes('No matching records'),'Empty available section is explicit');click('Cancel');control.mode='normal'
-  control.oversized=true;await open();click('Preview');await wait(()=>document.querySelector('.fp-error'));assert(button('Print').disabled&&!frame()&&text().includes('complete report contains 20001')&&text().includes('Choose a narrower date range')&&!text().includes('select fewer sections'),'Oversized complete report warns and cannot print or truncate');click('Cancel');control.oversized=false
+  control.oversized=true;await open();click('Preview');await wait(()=>document.querySelector('.fp-error'));assert(button('Print').disabled&&!frame()&&text().includes('This report contains too many records to preview at once. Please select a shorter date range.')&&!text().includes('20001'),'Oversized complete report warns and cannot print or truncate');click('Cancel');control.oversized=false
   passed.push('Unavailable sources are excluded and empty or oversized complete reports have explicit states')
   await render({page:'manure'});assert(!baseButton('Print'),'No new Farmer print permission');await render({page:'services'});assert(!text().includes('Legacy Odor/Fly Records'),'Farmer legacy interface remains removed')
   passed.push('Farmer permissions and Phase 6–8 browser regressions remain intact')

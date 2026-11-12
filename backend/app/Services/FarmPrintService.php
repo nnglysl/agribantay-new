@@ -75,8 +75,7 @@ class FarmPrintService
             }
             $total = array_sum(array_column($context['streams'], 'total')) + count($snapshots['assignments'] ?? []);
             if ($total > config('farm_print.max_preview_rows')) throw ValidationException::withMessages([
-                'sections' => 'This selection contains '.$total.' rows. Browser preview supports up to '.config('farm_print.max_preview_rows').
-                    ' rows per document to protect browser memory. Narrow the date range or select fewer sections; no records were truncated.',
+                'sections' => 'This report contains too many records to preview at once. Please select a shorter date range.',
             ]);
             return ['farm' => $this->identity($farm), 'generated_at' => $now->toIso8601String(),
                 'generated_at_display' => LocalTime::dateTime($now).' Asia/Manila', 'generated_by' => $actor->full_name,
@@ -126,7 +125,7 @@ class FarmPrintService
         if (in_array($section, ['readings', 'alerts'], true)) $query->with('sensor:id,label,sensor_code');
         if ($section === 'inspections') $query->with(['assignedTo:id,first_name,last_name', 'scheduledBy:id,first_name,last_name']);
         if ($section === 'services') {
-            $query->whereIn('service_type', $context['role'] === 'super_admin' ? array_merge(ServiceTypes::VET, ServiceTypes::RETIRED) : ServiceTypes::RETIRED);
+            $query->whereIn('service_type', $context['role'] === 'super_admin' ? ServiceTypes::VET : []);
             $query->with('acceptedBy:id,first_name,last_name');
         }
         if ($context['range']['mode'] === 'custom') {
@@ -154,7 +153,7 @@ class FarmPrintService
                 'scheduled_by' => $row->scheduledBy?->full_name, 'findings' => $row->findings, 'notes' => $row->notes],
             'cleanouts' => ['performed_at' => $row->performed_at?->format('M d, Y'), 'maintenance_type' => $row->maintenance_type, 'notes' => $row->notes],
             'disposal' => ['disposal_date' => $row->disposal_date?->format('M d, Y'), 'method' => $row->disposal_method, 'quantity' => $row->quantity, 'buyer_name' => $row->buyer_name, 'notes' => $row->notes],
-            'services' => ['request_number' => $row->request_number, 'service_type' => $row->service_type, 'is_retired' => ServiceTypes::isRetired($row->service_type),
+            'services' => ['request_number' => $row->request_number, 'service_type' => $row->service_type,
                 'requested_at' => LocalTime::dateTime($row->created_at), 'scheduled_at' => LocalTime::dateTime($row->scheduled_at),
                 'completed_at' => LocalTime::dateTime($row->completed_at), 'status' => $row->status, 'handled_by' => $row->acceptedBy?->full_name, 'notes' => $row->notes, 'completion_notes' => $row->completion_notes],
             'documents' => ['document_type' => FarmControlDocument::CATEGORIES[$row->category] ?? $row->category,

@@ -1,7 +1,7 @@
 import HouseMonitoring from '../HouseMonitoring'
 import DeviceAssignmentDialog from '../DeviceAssignmentDialog'
 import { GREEN } from '../../theme/green'
-import { ALL_TYPES as ALL_SERVICE_TYPES, isRetiredService } from '../../constants/serviceTypes'
+import { VET_TYPES as ALL_SERVICE_TYPES } from '../../constants/serviceTypes'
 import { useTableFetch } from '../../hooks/useTableFetch'
 import { FarmOverview, FarmCompliance, FarmBadge, FarmIcon } from './FarmProfileSections'
 import { useState, useMemo, useRef, useEffect, useCallback } from 'react'
@@ -34,7 +34,7 @@ const FARM_SIZES = ['Small', 'Medium', 'Large']
 const PAGE_SIZE_OPTIONS = [5, 10, 25, 50]
 
 const INSPECTION_TYPES = ['General Inspection', 'Follow-up']
-const serviceHistoryLabel = type => `${isRetiredService(type) ? 'Legacy — ' : ''}${serviceTypeLabel(type)}`
+const serviceHistoryLabel = serviceTypeLabel
 
 function getInitials(name) {
   if (!name) return ''
@@ -512,7 +512,7 @@ export default function FarmDetailsPage({ isSuperAdmin = false }) {
       {activeTab === 'monitoring' && <HouseMonitoring farmId={farmId} />}
       {activeTab === 'compliance' && <FarmCompliance farm={farm} onRecords={openRecords} />}
       {activeTab === 'records' && <div className="fd-subtabs" role="tablist" aria-label="Farm records">{recordTabs.map(tab => <button type="button" className="fd-subtab" key={tab.key} role="tab" aria-selected={recordTab === tab.key} onClick={() => setRecordTab(tab.key)}>{tab.label}</button>)}</div>}
-      {showServiceHistory && <p className="fd-caption">Read-only history of completed Vet services and retired Odor/Fly requests. Legacy statuses and dates are preserved; they do not represent active appointments.</p>}
+      {showServiceHistory && <p className="fd-caption">Read-only history of completed veterinary services.</p>}
       {activeTab === 'records' && recordKey === 'alerts' && (<Card title="Alert History" description="Recorded sensor alerts, readings, and incident durations for this farm.">
               {alertsLoading && <SectionLoader />}
               {alertsError && <p role="alert" className="fd-empty">{alertsError}</p>}
@@ -1086,7 +1086,7 @@ export default function FarmDetailsPage({ isSuperAdmin = false }) {
 
       {isSuperAdmin && serviceRequestViewRecord && (
         <RecordDetailModal
-          title={isRetiredService(serviceRequestViewRecord.request_type) ? 'Legacy Service Request' : 'Service Request History'}
+          title="Service Request History"
           onClose={() => setServiceRequestViewRecord(null)}
           rows={[
             { label: 'Request Type', value: (
@@ -1415,7 +1415,7 @@ function DevicesSection({ farmId, farmName, onDeviceChange }) {
                   {statusPill(s)}
                 </div>
                 <DeviceKeyField deviceKey={s.device_key} />
-                {s.farm_id && <div style={deviceStyles.hint}>{s.house_name || 'House not selected (legacy)'}</div>}
+                {s.farm_id && <div style={deviceStyles.hint}>{s.house_name || 'No house assigned'}</div>}
                 <div style={{ fontSize: '11.5px', color: '#9aa79d', marginTop: '3px' }}>
                   Installed {s.installed_at}{s.last_seen_at && ` · Last seen ${s.last_seen_at}`}
                 </div>

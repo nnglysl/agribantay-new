@@ -70,7 +70,7 @@ test('document renders only selected sections with escaped text, stored conditio
   manifest.farm.farm_name = '<script>do-not-run</script>'
   const html = renderToStaticMarkup(React.createElement(Document,{report:{...manifest,records}}))
   assert.ok(html.includes('&lt;script&gt;do-not-run&lt;/script&gt;') && html.includes('Warning: 2'))
-  assert.ok(html.includes('Historical retired service: Odor Control Request') && html.includes('Blood Test Request'))
+  assert.ok(!html.includes('Odor Control Request') && !html.includes('Fly Control Request'))
   assert.ok(!html.includes('<script>') && !html.includes('synthetic-ticket') && !html.includes('/file') && !/<a(?:\s|>)/.test(html))
   assert.ok(!html.includes('<h2>Farm Information'))
 })

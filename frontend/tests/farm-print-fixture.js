@@ -8,7 +8,7 @@ export function makePrintFixture({ farmId = 1, sections = Object.keys(PRINT_SECT
     inspections: [{ id: 1, scheduled_at: 'Oct 31, 2026 9:00 AM', completed_at: 'Oct 31, 2026 9:30 AM', inspection_type: 'General Inspection', status: 'Completed', assigned_staff: 'Inspection Staff', findings: 'Original recorded findings', notes: 'No invented fields' }, { id: 2, scheduled_at: 'Oct 31, 2026 1:00 PM', inspection_type: 'Follow-up', status: 'Scheduled' }],
     cleanouts: [{ id: 1, performed_at: 'Oct 10, 2026', maintenance_type: 'Full Manure Clean-out', notes: 'Full clean-out evidence retained' }],
     disposal: [{ id: 1, disposal_date: 'Oct 10, 2026', method: 'Sold', quantity: '25 sacks', buyer_name: 'Recorded Buyer', notes: 'Disposal alone does not reset compliance' }],
-    services: [{ id: 1, request_number: 'SR-HISTORY', requested_at: 'Oct 31, 2026 8:00 AM', service_type: 'Odor Control Request', status: 'Scheduled', is_retired: true }, ...(role === 'super_admin' ? [{ id: 2, request_number: 'SR-VET', requested_at: 'Oct 31, 2026 8:00 AM', service_type: 'Blood Test Request', status: 'Completed', is_retired: false }] : [])],
+    services: role === 'super_admin' ? [{ id: 2, request_number: 'SR-VET', requested_at: 'Oct 31, 2026 8:00 AM', service_type: 'Blood Test Request', status: 'Completed' }] : [],
     documents: [{ id: 1, document_type: 'Odor Control', file_name: 'odor-plan.pdf', uploaded_at: 'Oct 31, 2026 9:00 AM', uploaded_by: 'Recorded Uploader', status: 'On File' }],
     alerts: [{ id: 1, triggered_at: 'Oct 31, 2026 10:00 AM', device_name: 'AGB-PRINT-01', metric: 'ammonia', value: 18.25, status: 'Warning' }],
   }

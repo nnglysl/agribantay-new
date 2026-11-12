@@ -170,7 +170,7 @@ export default function AdminGeneratedReportView({ report }) {
       </TableScroll>
 
       <div className="print-section-title">
-        Legacy service request summary <span className="print-scope">(historical odor and fly control; original statuses)</span>
+        Service request summary
       </div>
       <TableScroll hint={false}>
       <table className="print-table print-kv">

@@ -77,7 +77,7 @@ test('Automatic complete farm printing in an isolated headless browser', async (
         await send('Runtime.evaluate',{expression:'window.phase9Open("super_admin")',awaitPromise:true,returnByValue:true})
         const geometry=(await send('Runtime.evaluate',{expression:'(() => { const el=document.querySelector(".fp-dialog"),r=el.getBoundingClientRect();return {width:r.width,height:r.height,left:r.left,right:r.right,overflow:el.scrollWidth>el.clientWidth}; })()',returnByValue:true})).result.value
         assert.ok(geometry.left>=0&&geometry.right<=width&&!geometry.overflow,'Compact dialog must fit '+width+'px viewport')
-        assert.ok(width<600||geometry.width>=500&&geometry.width<=600,'Desktop dialog stays compact')
+        assert.ok(width<600||geometry.width>=Math.min(900,width-48)&&geometry.width<=1000,'Desktop dialog uses the wider report-preview layout')
         assert.ok(geometry.height<400,'Default dialog height follows its short content')
         await writeFile(path.join(directory,`configuration-${width}.png`),Buffer.from((await send('Page.captureScreenshot',{format:'png'})).data,'base64'))
         console.log('Compact modal:',width,JSON.stringify(geometry))

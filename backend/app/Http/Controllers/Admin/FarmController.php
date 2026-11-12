@@ -541,13 +541,13 @@ class FarmController extends Controller
     {
         Farm::findOrFail($id);
 
-        $query = ServiceRequest::where('farm_id', $id)->with('acceptedBy');
+        $query = ServiceRequest::operational()->where('farm_id', $id)->with('acceptedBy');
 
         if (Auth::user()?->role === 'super_admin') {
-            // Completed Vet history plus all retired Odor/Fly statuses.
-            // A retired Scheduled row is evidence, never an appointment.
-            $query->where(fn ($q) => $q->where('status', 'Completed')->orWhereIn('service_type', \App\Support\ServiceTypes::RETIRED));
+            $query->whereIn('service_type', self::VET_ONLY_TYPES)->where('status', 'Completed');
         } else {
+            // Staff has no supported service-history type. Keep its existing
+            // Vet boundary without exposing retired records.
             $query->whereNotIn('service_type', self::VET_ONLY_TYPES);
         }
 
@@ -560,7 +560,6 @@ class FarmController extends Controller
                 'requests' => $requests->getCollection()->map(fn ($r) => [
                     'id' => $r->id,
                     'request_type' => $r->service_type,
-                    'is_retired' => \App\Support\ServiceTypes::isRetired($r->service_type),
                     'request_date' => LocalTime::date($r->created_at),
                     'request_date_raw' => $r->created_at?->toIso8601String(),
                     'status' => $r->status,
