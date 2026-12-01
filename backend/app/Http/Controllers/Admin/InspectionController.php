@@ -247,14 +247,22 @@ class InspectionController extends Controller
                 ? "/vet/farms/{$inspection->farm_id}"
                 : '/admin/inspections';
 
-            Notification::create([
-                'user_id' => $inspection->assigned_to,
-                'title'   => 'Inspection Scheduled',
-                'message' => "You scheduled an inspection for \"{$inspection->farm->farm_name}\" on {$scheduledFor}.",
-                'type'    => 'Inspection Scheduled',
-                'link'    => $assigneeLink,
-                'is_read' => false,
-            ]);
+            // Normal scheduling assigns the acting Staff member to themself.
+            // Keep legacy Vet delivery unchanged, but never send routine
+            // inspection notices to Super Admin or echo a Staff self-action.
+            if ($assignee?->role === 'vet') {
+                Notification::create([
+                    'user_id' => $inspection->assigned_to,
+                    'title'   => 'Inspection Scheduled',
+                    'message' => "You scheduled an inspection for \"{$inspection->farm->farm_name}\" on {$scheduledFor}.",
+                    'type'    => 'Inspection Scheduled',
+                    'link'    => $assigneeLink,
+                    'is_read' => false,
+                ]);
+            } else {
+                $this->notifyAssignedStaff($inspection, 'Inspection Scheduled',
+                    "An inspection assigned to you for \"{$inspection->farm->farm_name}\" has been scheduled on {$scheduledFor}.");
+            }
         }
 
         return response()->json([
@@ -281,10 +289,12 @@ class InspectionController extends Controller
 
         $inspection = Inspection::with('farm')->findOrFail($id);
 
-        if ($inspection->status === 'Cancelled') {
+        if ($inspection->status !== 'Scheduled') {
             return response()->json([
                 'success' => false,
-                'message' => 'This inspection has already been cancelled.',
+                'message' => $inspection->status === 'Cancelled'
+                    ? 'This inspection has already been cancelled.'
+                    : 'Only a scheduled inspection can be cancelled.',
             ], 422);
         }
 
@@ -299,11 +309,16 @@ class InspectionController extends Controller
         // a cancelled inspection whose owner was never told would be a worse
         // outcome than the cancellation failing outright and being retried.
         try {
-            DB::transaction(function () use ($inspection, $reason, $scheduledFor) {
-                $inspection->update([
+            $cancelled = DB::transaction(function () use ($inspection, $reason, $scheduledFor) {
+                // Recheck in the write itself in case another request has
+                // completed/cancelled this inspection since it was loaded.
+                $updated = Inspection::whereKey($inspection->id)->where('status', 'Scheduled')->update([
                     'status'              => 'Cancelled',
                     'cancellation_reason' => $reason,
                 ]);
+                if (! $updated) {
+                    return false;
+                }
 
                 // Only this farm's owner — taken from the inspection's own farm
                 // relationship, never from a broader query.
@@ -322,6 +337,8 @@ class InspectionController extends Controller
                         'is_read' => false,
                     ]);
                 }
+
+                return true;
             });
         } catch (QueryException $e) {
             Log::error('Inspection cancellation failed', [
@@ -335,6 +352,13 @@ class InspectionController extends Controller
             ], 500);
         }
 
+        if (! $cancelled) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a scheduled inspection can be cancelled.',
+            ], 422);
+        }
+
         // Outside the transaction: this one is for Super Admin oversight, not
         // part of the record, and a failure here must not undo the cancellation.
         SuperAdminNotifier::notify(
@@ -343,6 +367,10 @@ class InspectionController extends Controller
             'Inspection Cancelled',
             '/superadmin/inspections'
         );
+        $this->notifyAssignedStaff($inspection, 'Inspection Cancelled',
+            "Your assigned inspection for \"{$inspection->farm->farm_name}\""
+                . ($scheduledFor ? " on {$scheduledFor}" : '')
+                . " has been cancelled. Reason: {$reason}");
 
         return response()->json([
             'success' => true,
@@ -426,6 +454,12 @@ class InspectionController extends Controller
             'type'    => 'Inspection',
         ]);
 
+        $scheduledFor = LocalTime::longDate($inspection->scheduled_at);
+        $this->notifyOwner($inspection, 'Inspection Rescheduled',
+            "Your inspection for \"{$inspection->farm->farm_name}\" has been rescheduled to {$scheduledFor}. Reason: {$request->reason}");
+        $this->notifyAssignedStaff($inspection, 'Inspection Rescheduled',
+            "Your assigned inspection for \"{$inspection->farm->farm_name}\" has been rescheduled to {$scheduledFor}. Reason: {$request->reason}");
+
         return response()->json([
             'success' => true,
             'message' => 'Inspection rescheduled.',
@@ -440,11 +474,19 @@ class InspectionController extends Controller
         ]);
 
         $inspection = Inspection::findOrFail($id);
-        $inspection->update([
+        // Recheck status in the write to protect simultaneous terminal actions.
+        $updated = Inspection::whereKey($inspection->id)->where('status', 'Scheduled')->update([
             'status'       => 'Completed',
             'findings'     => $request->findings,
             'completed_at' => now(),
         ]);
+        if (! $updated) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Only a scheduled inspection can be completed.',
+            ], 422);
+        }
+        $inspection->refresh();
 
         ActivityLog::create([
             'user_id' => Auth::id(),
@@ -460,11 +502,48 @@ class InspectionController extends Controller
             'Inspection Completed',
             '/superadmin/inspections'
         );
+        $this->notifyOwner($inspection, 'Inspection Completed',
+            "Your inspection for \"{$inspection->farm->farm_name}\" has been completed.");
+        $this->notifyAssignedStaff($inspection, 'Inspection Completed',
+            "Your assigned inspection for \"{$inspection->farm->farm_name}\" has been completed.");
 
         return response()->json([
             'success' => true,
             'message' => 'Inspection marked as completed.',
             'data'    => $inspection,
+        ]);
+    }
+
+    /** New deliveries are limited to the owner of this inspection's farm. */
+    private function notifyOwner(Inspection $inspection, string $type, string $message): void
+    {
+        $owner = $inspection->farm?->user;
+        if ($owner?->role !== 'farm_owner') return;
+
+        Notification::create([
+            'user_id' => $owner->id,
+            'title' => $type,
+            'message' => $message,
+            'type' => $type,
+            'link' => '/farmowner/inspections',
+            'is_read' => false,
+        ]);
+    }
+
+    /** Only a colleague's change to assigned Staff work needs a bell notice. */
+    private function notifyAssignedStaff(Inspection $inspection, string $type, string $message): void
+    {
+        if (!$inspection->assigned_to || (int) $inspection->assigned_to === (int) Auth::id()) return;
+        $assignee = $inspection->assignedTo;
+        if ($assignee?->role !== 'admin') return;
+
+        Notification::create([
+            'user_id' => $assignee->id,
+            'title' => $type,
+            'message' => $message,
+            'type' => $type,
+            'link' => '/admin/inspections',
+            'is_read' => false,
         ]);
     }
 }

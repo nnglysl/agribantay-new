@@ -1,5 +1,5 @@
-import { useEffect, useRef, useState, useMemo, useLayoutEffect, useCallback } from 'react'
-import { useNavigate } from 'react-router-dom'
+import { useEffect, useRef, useState, useMemo } from 'react'
+import { Link, useNavigate } from 'react-router-dom'
 import L from 'leaflet'
 import 'leaflet/dist/leaflet.css'
 import { useIsMobile } from '../hooks/useIsMobile'
@@ -56,12 +56,6 @@ function timeAgo(dateStr) {
   return `${days} day${days === 1 ? '' : 's'} ago`
 }
 
-function criticalSensorLabel(sensor) {
-  if (!sensor) return 'Critical condition'
-  const value = `${sensor.value ?? '—'}${sensor.unit}`
-  return sensor.type === 'Ammonia' ? `Ammonia level (${value})` : `${sensor.type} (${value})`
-}
-
 export default function FarmMap({
   farms = [], alerts = [], inspections = [], serviceRequests = [],
   onSeeAllAlerts, onSeeAllInspections, onSeeAllServiceRequests,
@@ -70,17 +64,15 @@ export default function FarmMap({
   const mapRef = useRef(null)
   const containerRef = useRef(null)
   const markersRef = useRef([])
-  const listRef = useRef(null)
   const navigate = useNavigate()
   const isMobile = useIsMobile()
   const isNeedsAttention = variant === 'needsAttention'
   const [tabMode, setTabMode] = useState('alerts')
   const mode = isNeedsAttention ? 'alerts' : tabMode
   const setMode = setTabMode
-  const [requestSubTab, setRequestSubTab] = useState('odor')
+  const [requestSubTab] = useState('odor')
   // Sub-tab within the "Service Requests" main tab — Odor Control / Fly
   // Control are no longer separate top-level tabs, just a nested switch.
-  const [visibleCount, setVisibleCount] = useState(3)
 
   useEffect(() => {
     if (!containerRef.current || mapRef.current) return
@@ -145,6 +137,11 @@ export default function FarmMap({
           ? `<strong>${farm.farm_name}</strong><br/>Owner: ${farm.owner_name || '—'}<br/>Location: ${farm.barangay || '—'}<br/>Status: ${farm.current_status || 'Unknown'}`
           : `${farm.farm_name} — ${farm.current_status || 'Unknown'}`
         if (farm.monitoring_assessment?.incomplete_data) tooltip += ' — Incomplete Data'
+        if (farm.monitoring_assessment?.message) {
+          const message = document.createElement('span')
+          message.textContent = farm.monitoring_assessment.message
+          tooltip += ' — ' + message.innerHTML
+        }
       } else if (mode === 'inspection') {
         inspection = inspections.find(i => findFarm(i, farms)?.id === farm.id)
         color = inspection ? inspectionTypeColor(inspection.inspection_type) : '#d4d8cf'
@@ -234,25 +231,8 @@ export default function FarmMap({
     : mode === 'inspection' ? inspectionItems
     : requestSubTab === 'fly' ? flyItems
     : odorItems
-  const visibleItems = listItems.slice(0, visibleCount)
-  const hiddenCount = Math.max(0, listItems.length - visibleItems.length)
-
-  const ITEM_HEIGHT = mode === 'alerts' ? 92 : 60
-  const recomputeFit = useCallback(() => {
-    const el = listRef.current
-    if (!el) return
-    const fits = Math.max(1, Math.floor(el.clientHeight / ITEM_HEIGHT))
-    setVisibleCount(prev => (prev === fits ? prev : fits))
-  }, [ITEM_HEIGHT])
-
-  useLayoutEffect(() => {
-    recomputeFit()
-    const el = listRef.current
-    if (!el || typeof ResizeObserver === 'undefined') return
-    const ro = new ResizeObserver(recomputeFit)
-    ro.observe(el)
-    return () => ro.disconnect()
-  }, [recomputeFit, mode, listItems.length])
+  const visibleItems = listItems.slice(0, 6)
+  const hiddenCount = listItems.length - visibleItems.length
 
   return (
     <div style={{ ...styles.layout, ...(isMobile ? styles.layoutMobile : {}) }}>
@@ -294,65 +274,18 @@ export default function FarmMap({
         </div>
       </div>
 
-      <div style={{ ...styles.side, ...(isNeedsAttention ? styles.sideWide : {}), ...(isMobile ? styles.sideMobile : {}) }}>
-        {isNeedsAttention ? (
-          <div style={styles.naWrap}>
-            <div style={styles.naTitle}>Summary</div>
-            <div style={styles.naSubtitle}>View the latest farm updates and activities.</div>
-
-            <div style={styles.naSection}>
-              <div style={styles.naSectionHead}>
-                <span style={styles.naSectionLabel}>Critical Alerts</span>
-                <div style={styles.naHeadRight}>
-                  <span style={{ ...styles.naCount, ...styles.naCountRed }}>{alertItems.length}</span>
-                  {/* Was `> 3`, which meant a farm with one or two critical
-                      alerts showed the problem with nowhere to go — the most
-                      common case, and a dead end exactly when someone wants
-                      to act. Any alert at all now has a way through. */}
-                  {alertItems.length > 0 && (
-                    <button type="button" style={styles.naViewAll} onClick={() => onSeeAllAlerts?.()}>View all →</button>
-                  )}
-                </div>
-              </div>
-              {/* Six, not three. Critical Alerts used to share this panel with a
-                  second card and could only afford three rows; alone now, it has
-                  the height for six without overflowing the 520px map beside it.
-                  View all still carries the reader to the complete list, so this
-                  is how many fit, not how many there are. */}
-              {alertItems.length === 0 ? (
-                <div style={styles.empty}>No current critical readings.</div>
-              ) : alertItems.slice(0, 6).map((f, idx, arr) => {
-                const criticalSensors = (f.all_sensors || []).filter(s => s.critical)
-                return (
-                  <div
-                    key={f.farm_id ?? f.farm_name}
-                    style={{ ...styles.naItem, ...(idx === arr.length - 1 ? styles.naItemLast : {}) }}
-                    onClick={() => focusFarm(findFarm(f, farms))}
-                  >
-                    <div style={styles.naItemText}>
-                      <div style={styles.naItemTitle}>{f.farm_name}</div>
-                      {f.monitoring_assessment?.incomplete_data && <div style={styles.naItemSub}>Incomplete Data</div>}
-                      {criticalSensors.length > 0 ? criticalSensors.map(sensor => (
-                        <div key={sensor.type} style={styles.naItemSub}>{criticalSensorLabel(sensor)}</div>
-                      )) : (
-                        <div style={styles.naItemSub}>{criticalSensorLabel(null)}</div>
-                      )}
-                    </div>
-                    <span style={styles.naTimeAgo}>{timeAgo(f.reading_at)}</span>
-                  </div>
-                )
-              })}
+      <section aria-label="Farm monitoring summary" style={{ ...styles.side, ...(isMobile ? styles.sideMobile : {}) }}>
+        <h2 style={styles.summaryTitle}>Summary</h2>
+        {!isNeedsAttention && (
+          <div style={styles.sideTabsWrap}>
+            <div style={styles.sideTabs}>
+              <button type="button" aria-pressed={mode === 'alerts'} onClick={() => setMode('alerts')} style={{ ...styles.sideTab, ...(mode === 'alerts' ? styles.sideTabActive : {}) }}>Alerts</button>
+              <button type="button" aria-pressed={mode === 'inspection'} onClick={() => setMode('inspection')} style={{ ...styles.sideTab, ...(mode === 'inspection' ? styles.sideTabActive : {}) }}>Inspections</button>
             </div>
           </div>
-        ) : (
-        <>
-        <div style={styles.sideTabsWrap}>
-          <div style={styles.sideTabs}>
-            <button onClick={() => setMode('alerts')} style={{ ...styles.sideTab, ...(mode === 'alerts' ? styles.sideTabActive : {}) }}>Alerts</button>
-            <button onClick={() => setMode('inspection')} style={{ ...styles.sideTab, ...(mode === 'inspection' ? styles.sideTabActive : {}) }}>Inspections</button>
-          </div>
-        </div>
+        )}
 
+        <div style={mode === 'alerts' ? styles.alertCard : { display: 'contents' }}>
         <div style={styles.sideHead}>
           <div style={styles.sideHeadLeft}>
             <span style={styles.sideTitle}>
@@ -362,7 +295,12 @@ export default function FarmMap({
                 : 'Odor Control Requests'}
             </span>
           </div>
-          {mode === 'alerts' && <span style={styles.countAlert}>{listItems.length}</span>}
+          {mode === 'alerts' && (
+            <div style={styles.alertActions}>
+              <button type="button" style={{ ...styles.alertCount, border: 0, cursor: 'pointer' }} title="Open current critical farm list" aria-label={`Open list of ${listItems.length} critical farms`} onClick={onSeeAllAlerts}>{listItems.length}</button>
+              <Link style={styles.viewAll} to="/admin/alert-history">View all →</Link>
+            </div>
+          )}
           {mode === 'inspection' && (
             <div style={styles.countGroup}>
               <div style={styles.countPill}>
@@ -389,7 +327,7 @@ export default function FarmMap({
           )}
         </div>
 
-        <div ref={listRef} style={styles.sideList}>
+        <div style={styles.sideList}>
           {visibleItems.length === 0 && (
             <div style={styles.empty}>
               {mode === 'alerts' ? 'No current critical readings.'
@@ -399,31 +337,17 @@ export default function FarmMap({
             </div>
           )}
 
-          {mode === 'alerts' && visibleItems.map(f => {
+          {mode === 'alerts' && visibleItems.map((f, index) => {
             const farm = findFarm(f, farms)
-            const sensors = f.all_sensors || []
-            const color = '#c0392b'
+            const sensors = (f.all_sensors || []).filter(sensor => sensor.critical)
             return (
-              <div key={f.farm_id ?? f.farm_name} style={styles.item} onClick={() => focusFarm(farm)}>
-                <span style={{ ...styles.itemDot, backgroundColor: color }} />
-                <div style={styles.itemText}>
-                  <div style={styles.itemTopRow}>
-                    <span style={styles.itemName}>{f.farm_name}</span>
-                    <span style={{ ...styles.itemStatus, color }}>{f.critical_count} Critical</span>
-                  </div>
-                  {f.monitoring_assessment?.incomplete_data && <div style={styles.naItemSub}>Incomplete Data</div>}
-                  <div style={styles.sensorTableRow}>
-                    {sensors.map(s => (
-                      <div key={s.type} style={styles.sensorCell}>
-                        <span style={styles.sensorCellLabel}>{s.type}</span>
-                        <span style={{ ...styles.sensorCellValue, ...(s.critical ? styles.sensorCellValueCritical : {}) }}>
-                          {s.value ?? '—'}{s.unit}
-                        </span>
-                      </div>
-                    ))}
-                  </div>
-                </div>
-              </div>
+              <button type="button" key={f.farm_id ?? f.farm_name} style={{ ...styles.item, ...styles.alertItem, borderBottomWidth: index === visibleItems.length - 1 ? 0 : 1 }} onClick={() => focusFarm(farm)}>
+                <span style={styles.itemText}>
+                  <span style={styles.alertFarmName}>{f.farm_name}</span>
+                  {sensors.map(sensor => <span key={sensor.type} style={styles.itemSub}>{sensor.type} ({sensor.value}{sensor.unit})</span>)}
+                </span>
+                {f.reading_at && <time dateTime={f.reading_at} style={styles.alertTime}>{timeAgo(f.reading_at)}</time>}
+              </button>
             )
           })}
 
@@ -460,21 +384,20 @@ export default function FarmMap({
           })}
         </div>
 
-        {hiddenCount > 0 && (
+        </div>
+
+        {mode !== 'alerts' && (hiddenCount > 0 || (mode === 'inspection' && listItems.length > 0)) && (
           <button
             style={styles.seeAll}
             onClick={() => (
-              mode === 'alerts' ? onSeeAllAlerts?.()
-                : mode === 'inspection' ? onSeeAllInspections?.()
+              mode === 'inspection' ? onSeeAllInspections?.()
                 : onSeeAllServiceRequests?.(requestSubTab)
             )}
           >
-            See all ({hiddenCount} more)
+            {hiddenCount ? `See all (${hiddenCount} more)` : 'View all →'}
           </button>
         )}
-        </>
-        )}
-      </div>
+      </section>
     </div>
   )
 }
@@ -494,9 +417,8 @@ const styles = {
 
   mapCol: { position: 'relative', flex: 1, minWidth: 0, borderRadius: '14px', overflow: 'hidden', border: '1px solid #e7e8e0', isolation: 'isolate' },
 
-  side: { width: '300px', flexShrink: 0, display: 'flex', flexDirection: 'column', background: '#fff', border: '1px solid #e7e8e0', borderRadius: '14px', overflow: 'hidden' },
-  sideWide: { width: '420px' },
-  sideMobile: { width: '100%' },
+  side: { width: 'clamp(260px, 31%, 390px)', boxSizing: 'border-box', height: '522px', flexShrink: 0, display: 'flex', flexDirection: 'column', background: '#fff', border: '1px solid #e7e8e0', borderRadius: '14px', overflow: 'hidden' },
+  sideMobile: { width: '100%', height: 'auto', maxHeight: '520px' },
 
   sideTabsWrap: { padding: '12px', borderBottom: '1px solid #eceee7' },
   // Odor Control / Fly Control sub-tabs, nested under the Service Requests
@@ -511,7 +433,8 @@ const styles = {
   sideHeadLeft: { minWidth: 0 },
   sideTitle: { fontSize: '13px', fontWeight: 800, color: '#16311d' },
 
-  countAlert: { fontSize: '11px', fontWeight: 700, color: '#b91c1c', background: '#fbeaea', padding: '3px 9px', borderRadius: '999px', flexShrink: 0 },
+  alertCard: { display: 'flex', flexDirection: 'column', minHeight: 0, margin: '14px 16px', border: '1px solid #e7e8e0', borderRadius: '12px', overflow: 'hidden' },
+  alertCount: { background: 'transparent', fontSize: '14px', fontWeight: 700, color: '#b91c1c' },
   countGroup: { display: 'flex', gap: '6px', flexShrink: 0 },
   countPill: { display: 'flex', flexDirection: 'column', alignItems: 'center', backgroundColor: '#f3f4ef', borderRadius: '8px', padding: '3px 9px', minWidth: '40px' },
   countPillAmber: { backgroundColor: '#fbf1e2' },
@@ -527,37 +450,18 @@ const styles = {
   itemDot: { width: '10px', height: '10px', borderRadius: '50%', flexShrink: 0, marginTop: '3px' },
   itemText: { minWidth: 0, flex: 1 },
   itemName: { fontSize: '13px', fontWeight: 700, color: '#16311d', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  itemSub: { fontSize: '11px', color: '#8a968d', marginTop: '1px' },
+  itemSub: { display: 'block', fontSize: '12px', color: '#65736b', marginTop: '1px' },
   itemStatus: { fontSize: '10.5px', fontWeight: 700, whiteSpace: 'nowrap', flexShrink: 0 },
 
-  sensorTableRow: { display: 'grid', gridTemplateColumns: 'repeat(4, minmax(0, 1fr))', gap: '6px', marginTop: '6px' },
-  sensorCell: { display: 'flex', flexDirection: 'column', alignItems: 'flex-start' },
-  sensorCellLabel: { fontSize: '9px', fontWeight: 700, color: '#9aa79d', textTransform: 'uppercase', letterSpacing: '0.02em' },
-  sensorCellValue: { fontSize: '11px', fontWeight: 700, color: '#4b5a50', marginTop: '1px' },
-  sensorCellValueCritical: { color: '#c0392b' },
+  alertTime: { alignSelf: 'center', textAlign: 'right', fontSize: '11px', color: '#65736b' },
 
   seeAll: { border: 'none', borderTop: '1px solid #eceee7', background: 'transparent', color: '#2c8047', fontSize: '12px', fontWeight: 700, padding: '12px', cursor: 'pointer', fontFamily: 'inherit' },
 
-  // "Summary" variant — plain white cards with subtle borders, no colored blocks or icons.
-  naWrap: { display: 'flex', flexDirection: 'column', overflowY: 'auto', flex: 1, minHeight: 0, padding: '22px 24px' },
-  naTitle: { fontSize: '19px', fontWeight: 800, color: '#16311d' },
-  naSubtitle: { fontSize: '12.5px', color: '#8a968d', marginTop: '4px', marginBottom: '18px' },
-
-  // Sole card in the Summary panel — no trailing margin to separate it from.
-  naSection: { border: '1px solid #eceee7', borderRadius: '12px', padding: '16px 20px' },
-  naSectionHead: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', borderBottom: '1px solid #eceee7', paddingBottom: '10px', marginBottom: '4px' },
-  naSectionLabel: { fontSize: '13.5px', fontWeight: 700, color: '#16311d' },
-  naHeadRight: { display: 'flex', alignItems: 'center', gap: '12px' },
-  naCount: { fontSize: '13.5px', fontWeight: 800, color: '#16311d' },
-  naCountRed: { color: '#c0392b' },
-  naViewAll: { border: 'none', background: 'none', padding: 0, color: '#2c8047', fontSize: '12px', fontWeight: 700, cursor: 'pointer', fontFamily: 'inherit', whiteSpace: 'nowrap' },
-
-  naItem: { display: 'flex', justifyContent: 'space-between', alignItems: 'center', gap: '14px', padding: '10px 0', borderBottom: '1px solid #f2f3ed', cursor: 'pointer' },
-  naItemLast: { borderBottom: 'none', paddingBottom: 0 },
-  naItemText: { minWidth: 0 },
-  naItemTitle: { fontSize: '13px', fontWeight: 500, color: '#16311d', whiteSpace: 'nowrap', overflow: 'hidden', textOverflow: 'ellipsis' },
-  naItemSub: { fontSize: '11.5px', color: '#8a968d', marginTop: '2px' },
-  naTimeAgo: { fontSize: '11.5px', color: '#8a968d', whiteSpace: 'nowrap', flexShrink: 0 },
+  summaryTitle: { margin: 0, padding: '16px 16px 12px', fontSize: '16px', fontWeight: 700, color: '#16311d', borderBottom: '1px solid #eceee7' },
+  alertActions: { display: 'flex', alignItems: 'center', gap: '10px' },
+  alertFarmName: { minWidth: 0, overflowWrap: 'anywhere', fontSize: '13px', fontWeight: 600, color: '#16311d' },
+  viewAll: { border: 0, padding: 0, background: 'transparent', color: GREEN.primary, fontFamily: 'inherit', fontWeight: 700, fontSize: '12px', cursor: 'pointer' },
+  alertItem: { width: '100%', boxSizing: 'border-box', border: 0, borderBottom: '1px solid #eceee7', borderRadius: 0, background: 'transparent', fontFamily: 'inherit', textAlign: 'left' },
 
   legend: { position: 'absolute', left: '14px', bottom: '14px', zIndex: 1001, background: '#fff', border: '1px solid #e7e8e0', borderRadius: '12px', padding: '11px 13px', boxShadow: '0 4px 14px rgba(20,48,28,0.14)', minWidth: '150px' },
   legendMobile: { padding: '9px 11px', minWidth: '120px' },

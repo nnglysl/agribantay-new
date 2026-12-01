@@ -6,11 +6,17 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Schema;
 use RuntimeException;
 
-/** Experimental MariaDB 11.8.9 fixture guard. No operational installation mode. */
+/** Fixture guard; an operational invocation requires a signed, process-local unit grant. */
 final class MariaDbPoultryHouseSchema
 {
     public static function requireBaseline(): void
     {
+        // The production grant is only live within the dedicated CLI process and
+        // is rechecked against the selected connection on every candidate unit.
+        if (class_exists(\AgriBantay\HostingerMariaDb\Authority::class, false)
+            && \AgriBantay\HostingerMariaDb\Authority::assertActiveConnection()) {
+            return;
+        }
         $name = DB::connection()->getDatabaseName();
         if (getenv('POULTRY_HOUSE_MARIADB_PROTOTYPE') !== '1'
             || ! preg_match('/\Aagribantay_house_phase8_[a-f0-9]{12}\z/D', $name)

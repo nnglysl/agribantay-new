@@ -8,7 +8,7 @@ $app=require dirname(__DIR__,2).'/bootstrap/app.php';
 $kernel=$app->make(Illuminate\Contracts\Console\Kernel::class); $kernel->bootstrap();
 $db=Illuminate\Support\Facades\DB::connection();
 Tests\Support\Phase104Database::connect($db->getDatabaseName());
-if($db->getConfig('host')!=='127.0.0.1' || (int)$db->getConfig('port')!==3307) throw new RuntimeException('Unexpected configured target.');
+if($db->getConfig('host')!=='127.0.0.1' || (int)$db->getConfig('port')!==Tests\Support\Phase104Database::settings()['port']) throw new RuntimeException('Unexpected configured target.');
 $exit=$kernel->call('migrate',['--path'=>[$path],'--force'=>true,'--no-interaction'=>true]);
 echo $kernel->output();
 echo json_encode(['version'=>$db->selectOne('SELECT VERSION() AS version')->version,'applied'=>$db->table('migrations')->orderBy('migration')->pluck('migration')->all(),'voltage_present'=>$db->getSchemaBuilder()->hasColumn('sensor_readings','ammonia_adc_mv')],JSON_THROW_ON_ERROR)."\n";

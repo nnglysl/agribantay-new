@@ -20,7 +20,7 @@ function DocumentPanel({ farm, canUpload, title }) {
   const url = `/farms/${farm.id}/control-documents`
   const [page, setPage] = useState(1)
   const [pageSize, setPageSize] = useState(10)
-  const { data: response, loading, isRefetching, error, refetch } = useTableFetch(url, {}, page, pageSize, setPage)
+  const { data: response, loading, isRefetching, error, refetch } = useTableFetch(url, { previous_only: 1 }, page, pageSize, setPage)
   const data = String(response?.farm_id) === String(farm.id) ? response : null
   const latestDocuments = CATEGORIES.map(type => data?.latest?.[type.key]).filter(Boolean)
   const [history, setHistory] = useState(false)
@@ -63,7 +63,7 @@ function DocumentPanel({ farm, canUpload, title }) {
       : <>
         {latestDocuments.length ? documentTable(latestDocuments) : <div className="cd-empty"><p>No documents uploaded yet.</p></div>}
         {data.total > 0 && <button type="button" className="cd-button cd-history-toggle" aria-expanded={history} onClick={() => setHistory(value => !value)}>{history ? 'Hide Submission History' : 'View Submission History'}<span aria-hidden="true">{history ? '−' : '+'}</span></button>}
-        {history && <div className="cd-history"><h3>Submission History</h3>
+        {history && data.total > 0 && <div className="cd-history"><h3>Submission History</h3>
           {documentTable(data.items, true)}
           <TableFooter currentPage={data.current_page} totalPages={data.last_page} pageSize={pageSize} onPageChange={setPage} onPageSizeChange={setPageSize} totalItems={data.total} rangeStart={(data.current_page - 1) * pageSize + 1} rangeEnd={Math.min(data.current_page * pageSize, data.total)} isMobile={mobile} />
         </div>}

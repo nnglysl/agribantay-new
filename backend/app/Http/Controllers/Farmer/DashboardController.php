@@ -108,8 +108,8 @@ class DashboardController extends Controller
             }
         }
 
-        $assessment = app(MonitoringAssessmentService::class)->farm($farm);
         $houseMonitoring = app(HouseMonitoringService::class)->snapshot($request->user(), $farm->id);
+        $assessment = $houseMonitoring['display_assessment'];
         $perDevice = $perDevice->map(function ($device) use ($houseMonitoring) {
             $row = collect($houseMonitoring['rows'])->first(fn ($row) => $row['poultry_house_id'] !== null && $row['assignment_verified'] && $row['device_id'] === $device['device_id']);
             $device['poultry_house_name'] = $row['house_name'] ?? null;

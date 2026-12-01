@@ -95,7 +95,7 @@ api.get = async (url, options = {}) => {
     const farmId = Number(url.split('/')[2]), rows = captured.filter(row => row.farm_id === farmId).sort((a, b) => b.id - a.id)
     const latest = { odor_control: rows.find(row => row.category === 'odor_control') || null, fly_control: rows.find(row => row.category === 'fly_control') || null }
     const items = rows.map(row => ({ ...row, is_latest: latest[row.category]?.id === row.id, status: latest[row.category]?.id === row.id ? 'On File' : 'Previous Submission' }))
-    return { data: { data: table(items, params, { farm_id: farmId, latest, max_file_kb: 5120 }) } }
+    return { data: { data: table(params.previous_only ? items.filter(item => !item.is_latest) : items, params, { farm_id: farmId, latest, max_file_kb: 5120 }) } }
   }
   unexpected.push(url); fail('Unexpected GET: ' + url)
 }
@@ -148,8 +148,11 @@ async function render({ role = 'farm_owner', farmId = 1, page = 'documents', see
   await wait(() => panel() && !panel().querySelector('[aria-label="Loading control documents"]'))
 }
 async function selectFarm(id) {
-  const selector = document.querySelector('.agb-farm-selector .agb-dropdown-trigger'); selector.click(); await wait(() => document.querySelectorAll('.agb-farm-selector .agb-dropdown-option').length > 0)
-  const option = [...document.querySelectorAll('.agb-farm-selector .agb-dropdown-option')].find(element => element.textContent.includes(farms.find(farm => farm.id === id).farm_name)); assert(option, 'Farm option must exist'); option.click()
+  const selector = [...document.querySelectorAll('.agb-farm-selector [role=combobox]')].find(input => input.getClientRects().length)
+  selector.focus()
+  selector.dispatchEvent(new KeyboardEvent('keydown', { key: 'ArrowDown', bubbles: true }))
+  await wait(() => document.querySelectorAll('#farm-selector-list [role=option]').length > 0)
+  const option = [...document.querySelectorAll('#farm-selector-list [role=option]')].find(element => element.textContent.includes(farms.find(farm => farm.id === id).farm_name)); assert(option, 'Farm option must exist'); option.click()
   await sleep(25)
 }
 async function uploadForm(category = 'odor_control') {
@@ -178,6 +181,7 @@ try {
   const upload = requests.filter(request => request.method === 'POST').at(-1)
   assert(upload.url === '/farmer/farms/2/control-documents' && upload.body.category === 'fly_control' && !('farm_id' in upload.body) && requests.filter(request => request.method === 'POST').length === 1, 'Explicit selected farm, server-owned identity and duplicate-click guard')
   passed.push('Fly Control upload targets selected farm with feedback and duplicate-click protection')
+  assert(!panel().querySelector('.cd-history-toggle'), 'A single current submission has no history control')
   await selectFarm(1); await wait(() => panel()?.textContent.includes('odor-control-plan.pdf'))
   assert(!panel()?.textContent.includes('fly-submission.pdf'), 'A second farm submission must not appear on farm one')
   assert([...panel().querySelectorAll('thead th')].map(cell => cell.textContent).join('|') === 'File Name|Document Type|Date Uploaded|Actions', 'Current documents show supported metadata without inventing expiry dates')
@@ -186,9 +190,10 @@ try {
   await uploadForm(); chooseFile(); await sleep(10); click('Submit Document'); await wait(() => panel()?.textContent.includes('updated-plan.pdf'))
   click('View Submission History'); await wait(() => document.querySelector('.cd-history'))
   assert(text().includes('Previous Submission') && documents.some(row => row.original_name === 'odor-control-plan.pdf'), 'Updating appends and retains the previous submission')
-  assert(text().includes('Showing 1–10 of 14'), 'History must use server totals')
-  document.querySelector('.cd-history [aria-label="Next"]').click(); await wait(() => text().includes('Showing 11–14 of 14'))
-  assert(document.querySelectorAll('.cd-history tbody tr').length === 4 && panel()?.textContent.includes('updated-plan.pdf'), 'No double pagination, latest remains on page two')
+  assert(!document.querySelector('.cd-history').textContent.includes('updated-plan.pdf') && !document.querySelector('.cd-history').textContent.includes('fly-control-record.pdf'), 'Current submissions stay in the main table')
+  assert(text().includes('Showing 1–10 of 12'), 'History must use server totals')
+  document.querySelector('.cd-history [aria-label="Next"]').click(); await wait(() => text().includes('Showing 11–12 of 12'))
+  assert(document.querySelectorAll('.cd-history tbody tr').length === 2 && panel()?.textContent.includes('updated-plan.pdf'), 'No double pagination, latest remains on page two')
   passed.push('Odor Control update preserves previous files and server-paged submission history')
   document.querySelector('[aria-label="View updated-plan.pdf"]').click(); await wait(() => opened.length > 0)
   await wait(() => !document.querySelector('[aria-label="Download updated-plan.pdf"]')?.disabled)

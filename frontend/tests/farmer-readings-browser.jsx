@@ -23,6 +23,7 @@ const currentRow = (id, state = 'Safe') => ({ key: 'house:' + id, poultry_house_
   state, connectivity: ['Safe', 'Warning', 'Critical', 'Incomplete Data'].includes(state) ? 'Online' : state === 'Offline' ? 'Offline' : 'Awaiting first reading',
   current_reading: ['Safe', 'Warning', 'Critical', 'Incomplete Data', 'Offline'].includes(state) ? sample(id, state === 'Offline' ? 'Critical' : state) : null,
   last_reading: state === 'Offline' ? sample(id, 'Critical') : null })
+let pendingCurrent
 const original = { farm_id: 1, inventory_status: 'verified', farm_assessment: { condition: 'Critical' }, rows: Array.from({ length: 61 }, (_, i) => currentRow(i + 1, ['Offline', 'Pending Setup', 'Not Monitored', 'Incomplete Data', 'No Readings Yet', 'Critical', 'Warning', 'Safe', 'Safe'][i % 9])) }
 original.rows[60] = { ...original.rows[60], key: 'legacy:61', poultry_house_id: null, house_name: 'House not recorded' }
 const second = { farm_id: 2, inventory_status: 'unavailable', farm_assessment: { condition: 'Safe' }, rows: [{ ...currentRow(201), key: 'legacy:201', poultry_house_id: null, house_name: 'House not recorded', device_name: 'Farm 2 device' }] }
@@ -45,6 +46,7 @@ api.defaults.adapter = async config => {
   if (!match) { unexpected.push(config.url); throw Error('Unexpected request ' + config.url) }
   const farm = Number(match[1])
   if (match[2] === 'house-monitoring') {
+    if (pendingCurrent) await pendingCurrent
     if (failCurrent) throw Error('Synthetic current failure')
     return response(structuredClone(farm === 2 ? second : currentSource))
   }
@@ -79,9 +81,7 @@ async function render() { clearAllCache(); root.render(<Fixture key={++key} />);
 const ids = () => tableRows().map(row => Number(row.dataset.readingId))
 const historyRequests = () => requests.filter(request => request.url.endsWith('/house-readings'))
 
-try {
-  setAuth('synthetic-farmer-readings', { id: 1, role: 'farm_owner', first_name: 'Synthetic', last_name: 'Farmer' })
-  await render()
+async function verifyReadingViews() {
   assert(document.querySelector('.agb-farm-selector') && tab(0).getAttribute('aria-selected') === 'true' && tableRows().length === 10, 'Current tab and existing farm selector load with ten rows')
   assert(!document.querySelector('[aria-label="Monitoring view"], canvas, .hm-cards') && historyRequests().length === 0, 'No View dropdown, charts, sensor cards or eager history download')
   assert(!document.querySelector('[aria-label="Current condition"],[aria-label="History condition"]') && panel().querySelector('thead').textContent.includes('Condition'), 'Condition filters are absent while the Condition column remains')
@@ -140,7 +140,7 @@ try {
   historyLimit = 125; failHistory = true; invalidateCache('/farms/1/house-readings'); await wait(() => panel().querySelector('[role="alert"]'))
   assert(!tableRows().length, 'History errors do not leave stale rows visible')
   failHistory = false; button('Retry history').click(); await wait(() => tableRows().length === 10)
-  failCurrent = true; tab(0).click(); await wait(() => tab(0).getAttribute('aria-selected') === 'true'); button('Refresh').click(); await wait(() => panel().querySelector('[role="alert"]'))
+  failCurrent = true; tab(0).click(); await wait(() => tab(0).getAttribute('aria-selected') === 'true'); invalidateCache('/farms/1/house-monitoring'); await wait(() => panel().querySelector('[role="alert"]'))
   assert(!tableRows().length, 'Current refresh errors remove stale values')
   failCurrent = false; button('Retry current readings').click(); await wait(() => tableRows().length === 10)
   passed.push('Out-of-range pages, API errors and retries clear stale rows and recover correctly')
@@ -173,6 +173,51 @@ try {
     await render()
     if (view === 'history') { tab(1).click(); await wait(() => tableRows()[0]?.dataset.readingId) }
     window.scrollTo(0, 0); await sleep(80)
+  }
+}
+
+async function verifyOwnerPoll() {
+  const fetchCount = () => requests.filter(request => request.url.endsWith('/house-monitoring')).length
+  const calls = fetchCount(), priorTimestamp = tableRows()[0].lastChild.textContent
+  const updated = currentRow(1, 'Warning')
+  updated.current_reading.recorded_at = '2026-11-09T06:35:00Z'
+  updated.current_reading.ammonia = 12
+  currentSource = { ...original, farm_assessment: { condition: 'Warning' }, rows: [updated, ...original.rows.slice(1)] }
+  let finish
+  pendingCurrent = new Promise(resolve => { finish = resolve })
+  const deadline = performance.now() + 70000
+  while (fetchCount() === calls && performance.now() < deadline) await sleep(50)
+  assert(fetchCount() === calls + 1, 'Visible tab issued its scheduled request')
+  document.dispatchEvent(new Event('visibilitychange'))
+  await sleep(30)
+  assert(tableRows()[0].textContent.includes('Offline'), 'Pending poll keeps existing rows on screen')
+  finish(); pendingCurrent = null
+  await wait(() => tableRows()[0].querySelector('.fr-badge--warning'))
+  assert(fetchCount() === calls + 1 && tableRows()[0].cells[1].textContent.includes('12') && tableRows()[0].lastChild.textContent !== priorTimestamp && panel().querySelector('.fr-current-status .fr-badge--warning'), 'Concurrent updates share a request and update value, badges and timestamp')
+  console.log('Automatic Current Readings poll verified')
+  currentSource = original
+}
+
+try {
+  setAuth('synthetic-farmer-readings', { id: 1, role: 'farm_owner', first_name: 'Synthetic', last_name: 'Farmer' })
+  await render()
+  if (location.search === '?current-only') {
+    await verifyOwnerPoll()
+    const assessment = { condition: 'Critical', coverage_description: '1 of 2 active houses monitored.', message: '1 active house(s) not monitored.' }
+    currentSource = { ...original, rows: [{ ...currentRow(1, 'Not Monitored'), device_id: null, device_name: null }, currentRow(2, 'Critical')], display_assessment: assessment }
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(() => panel().textContent.includes('Monitoring coverage: 1 of 2 houses.'))
+    assert(tableRows().length === 2 && !panel().textContent.includes('house(s) not monitored') && !panel().querySelector('[aria-label="Refresh current readings"]'), 'Compact coverage and automatic readings')
+    assessment.incomplete_data = true
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(() => panel().querySelector('.fr-panel-heading small')?.textContent === 'Incomplete Data')
+    assessment.incomplete_data = false
+    document.dispatchEvent(new Event('visibilitychange'))
+    await wait(() => !panel().querySelector('.fr-panel-heading small'))
+    window.farmerReadingsPreview = async () => {}
+    passed.push('Automatic updates, overlapping requests, badges, timestamps, coverage and missing data')
+  } else {
+    await verifyReadingViews()
   }
   window.farmerReadingsResults = { passed }
 } catch (error) { window.farmerReadingsResults = { passed, error: error.stack, errors, unexpected, lastRequests: requests.slice(-5).map(request => ({ url: request.url, params: request.params })) } }

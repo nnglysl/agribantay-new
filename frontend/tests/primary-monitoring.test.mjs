@@ -13,7 +13,7 @@ for(const metric of ['ammonia','moisture']) for(const status of ['Safe','Warning
 }
 test('both missing, supporting-only readings, offline and Pending Setup cannot become Safe',()=>{
   const empty=device({ammonia:null,moisture:null,temperature:99,temperature_status:'Critical'})
-  assert.equal(assessFarmDevices([empty]).condition,'No Readings Yet')
+  assert.equal(assessFarmDevices([empty]).condition,'Incomplete Data')
   assert.equal(assessFarmDevices([device({connectivity:'Offline'})]).condition,'Offline')
   assert.equal(assessFarmDevices([]).condition,'Pending Setup')
 })
@@ -21,6 +21,12 @@ test('mixed-house severity uses valid current measurements and retains completen
   const a=assessFarmDevices([device(),device({ammonia:null,moisture_status:'Warning'}),device({connectivity:'Offline',ammonia_status:'Critical'})])
   assert.equal(a.condition,'Warning'); assert.equal(a.incomplete_data,true); assert.equal(a.complete_devices,1)
   assert.equal(assessFarmDevices([device(),device({ammonia:null,moisture_status:'Critical'})]).condition,'Critical')
+})
+test('an offline device limits coverage while the reporting device still has complete primary readings', () => {
+  const assessment = assessFarmDevices([device(), device({ connectivity: 'Offline' })])
+  assert.equal(assessment.condition, 'Safe')
+  assert.equal(assessment.incomplete_data, false)
+  assert.equal(assessment.partial_coverage, true)
 })
 test('zeros are complete while malformed numeric strings and unknown statuses are unavailable',()=>{
   assert.equal(assessPrimaryReading(device({ammonia:0,moisture:'0.00'})).condition,'Safe')

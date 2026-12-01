@@ -43,10 +43,10 @@ class SensorController extends Controller
     public function all()
     {
         app(DeviceAssignmentService::class)->authorizeManager(Auth::user());
-        $sensors = Sensor::with('farm:id,farm_name')
-            ->orderBy('label')
+        // serialize() reads the device and its farm together under the assignment lock.
+        $sensors = Sensor::query()->orderBy('label')
             ->orderBy('sensor_code')->orderBy('id')
-            ->get()
+            ->get(['id'])
             ->map(fn ($s) => $this->serialize($s));
 
         return response()->json(['success' => true, 'data' => $sensors]);

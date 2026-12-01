@@ -61,7 +61,7 @@ test('Super Admin summary data, unchanged map and exact Staff card styles at res
     }
     assert.ok(result, 'Browser fixture did not finish')
     assert.equal(result.error, undefined, JSON.stringify(result))
-    assert.equal(result.passed.length, 4)
+    assert.equal(result.passed.length, 5)
     for (const scenario of result.passed) console.log('PASS:', scenario)
 
     const directory = await mkdtemp(path.join(tmpdir(), 'agribantay-superadmin-dashboard-preview-'))
@@ -82,11 +82,29 @@ test('Super Admin summary data, unchanged map and exact Staff card styles at res
         rows: statCards.map(element => element.getBoundingClientRect().top) }
     })()`
     for (const width of [1440, 900, 390, 320]) {
+      const summaryLayout = `(() => {
+        const panel = document.querySelector('section[aria-label="Farm monitoring summary"]')
+        const map = document.querySelector('.leaflet-container').parentElement.getBoundingClientRect()
+        const box = panel.getBoundingClientRect()
+        const labels = [...panel.querySelectorAll('time')]
+        return { width: box.width, aligned: innerWidth <= 768 ? box.top >= map.bottom && box.left === map.left
+          : box.top === map.top && box.bottom === map.bottom, fits: labels.length > 0 && labels.every(el => el && el.scrollWidth <= el.parentElement.clientWidth + 1),
+          inspections: [...panel.querySelectorAll('button')].some(el => el.textContent === 'Inspections') }
+      })()`
       await send('Emulation.setDeviceMetricsOverride', { width, height: 1060, deviceScaleFactor: 1, mobile: width <= 768 })
       await evaluate('window.superadminDashboardPreview({role:"admin"})')
       const staff = await evaluate(snapshot)
+      const staffPanel = await evaluate(summaryLayout)
+      if (width === 1440) {
+        const staffShot = await send('Page.captureScreenshot', { format: 'png' })
+        await writeFile(path.join(directory, 'staff-1440.png'), Buffer.from(staffShot.data, 'base64'))
+      }
       await evaluate('window.superadminDashboardPreview()')
       const actual = await evaluate(snapshot)
+      const superPanel = await evaluate(summaryLayout)
+      assert.equal(staffPanel.width, superPanel.width, `${width}: shared summary width`)
+      assert.ok(staffPanel.fits && superPanel.fits && staffPanel.aligned && superPanel.aligned, `${width}: readings fit and summaries align with map`)
+      assert.ok(staffPanel.inspections && !superPanel.inspections, `${width}: role-specific controls`)
       assert.deepEqual(actual.grid, staff.grid, `${width}: match Staff grid and spacing`)
       assert.deepEqual(actual.cards, staff.cards, `${width}: match Staff card dimensions, padding, font, icons, colors and split values`)
       assert.ok(!actual.overflow && !actual.clipped, `${width}: no horizontal overflow`)

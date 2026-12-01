@@ -194,10 +194,10 @@ class PoultryHouseConditionReviewTest extends TestCase
     {
         return [
             'all safe' => [['Safe', 'Safe'], 'Safe', false], 'one warning' => [['Safe', 'Warning'], 'Warning', false],
-            'critical warning' => [['Warning', 'Critical'], 'Critical', false], 'critical offline' => [['Critical', 'Offline'], 'Critical', true],
-            'safe offline' => [['Safe', 'Offline'], 'Incomplete Data', true], 'all offline' => [['Offline', 'Offline'], 'Offline', true],
-            'all unmonitored' => [['Not Monitored', 'Not Monitored'], 'Pending Setup', false], 'awaiting' => [['No Readings Yet'], 'No Readings Yet', true],
-            'invalid' => [['Invalid'], 'No Readings Yet', true], 'partial safe' => [['Partial Safe'], 'Incomplete Data', true],
+            'critical warning' => [['Warning', 'Critical'], 'Critical', false], 'critical offline' => [['Critical', 'Offline'], 'Critical', false],
+            'safe offline' => [['Safe', 'Offline'], 'Safe', false], 'all offline' => [['Offline', 'Offline'], 'Offline', false],
+            'all unmonitored' => [['Not Monitored', 'Not Monitored'], 'Pending Setup', false], 'awaiting' => [['No Readings Yet'], 'No Readings Yet', false],
+            'invalid' => [['Invalid'], 'Incomplete Data', true], 'partial safe' => [['Partial Safe'], 'Incomplete Data', true],
             'partial critical' => [['Partial Critical'], 'Critical', true], 'no houses' => [[], 'Pending Setup', false],
             'only inactive' => [['Inactive'], 'Pending Setup', false], 'safe plus unmonitored MISMATCH' => [['Safe', 'Not Monitored'], 'Safe', false],
             'critical plus unmonitored coverage MISMATCH' => [['Critical', 'Not Monitored'], 'Critical', false],
@@ -360,13 +360,13 @@ class PoultryHouseConditionReviewTest extends TestCase
         $this->assertSame(['moisture'], $a['available_primary_metrics']);
         foreach ([null, 'invalid', INF, NAN] as $invalid) {
             $r = new SensorReading(['ammonia' => $invalid, 'ammonia_status' => 'Critical', 'moisture' => null, 'moisture_status' => 'Safe']);
-            $this->assertSame('No Readings Yet', app(MonitoringAssessmentService::class)->reading($r)['condition']);
+            $this->assertSame('Incomplete Data', app(MonitoringAssessmentService::class)->reading($r)['condition']);
         }
         $r = new SensorReading(['ammonia' => 0, 'ammonia_status' => 'Safe', 'moisture' => 0, 'moisture_status' => 'Safe']);
         $this->assertSame('Safe', app(MonitoringAssessmentService::class)->reading($r)['condition']);
         $r->ammonia_status = 'Unknown';
         $r->moisture = null;
-        $this->assertSame('No Readings Yet', app(MonitoringAssessmentService::class)->reading($r)['condition']);
+        $this->assertSame('Incomplete Data', app(MonitoringAssessmentService::class)->reading($r)['condition']);
     }
 
     public function test_real_insight_is_farm_level_and_offline_does_not_generate_current_advice(): void

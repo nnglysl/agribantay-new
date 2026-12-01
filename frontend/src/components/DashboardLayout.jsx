@@ -4,7 +4,7 @@ import { useNavigate, useLocation } from 'react-router-dom'
 import { useState, useEffect, useRef } from 'react'
 import { getUser, getToken } from '../utils/auth'
 import { DISPLAY_TIME_ZONE } from '../utils/formatDate'
-import { NOTIFICATION_CATEGORIES, notificationCategory, notificationDestination } from '../utils/notifications'
+import { notificationDestination } from '../utils/notifications'
 import { useIsMobile, LAYOUT_BREAKPOINT } from '../hooks/useIsMobile'
 import api, { logoutSession } from '../api/axios'
 import agribantayLogo from '../assets/agribantay_logo.png'
@@ -264,16 +264,11 @@ function NotificationBell() {
     if (to) navigate(to)
   }
 
-  // Super Admin's bell groups by category (All / Inspections / Service
-  // Requests / Farm Alerts); every other role keeps All / Unread.
+  // Every role uses the existing All / Unread pattern; the server applies
+  // recipient visibility before returning the list and unread count.
   const isSuperAdmin = getUser()?.role === 'super_admin'
-  const visibleItems = isSuperAdmin
-    ? notifications.filter(n => activeTab === 'all' || notificationCategory(n) === activeTab)
-    : activeTab === 'unread' ? notifications.filter(n => !n.is_read) : notifications
-  const unreadIn = (key) => notifications.filter(n => !n.is_read && (key === 'all' || notificationCategory(n) === key)).length
-  const emptyMessage = isSuperAdmin
-    ? NOTIFICATION_CATEGORIES.find(c => c.key === activeTab)?.empty
-    : notifications.length === 0 ? 'No notifications yet' : 'No unread notifications'
+  const visibleItems = activeTab === 'unread' ? notifications.filter(n => !n.is_read) : notifications
+  const emptyMessage = notifications.length === 0 ? 'No notifications yet' : 'No unread notifications'
 
   return (
     <div ref={wrapRef} style={bellStyles.wrap}>
@@ -309,35 +304,18 @@ function NotificationBell() {
             </div>
 
             <div style={{ ...bellStyles.tabsRow, ...(isSuperAdmin ? bellStyles.tabsRowCompact : {}) }}>
-              {isSuperAdmin ? (
-                NOTIFICATION_CATEGORIES.map(c => {
-                  const unread = unreadIn(c.key)
-                  return (
-                    <span className="agb-ui-tab"
-                      key={c.key}
-                      onClick={() => setActiveTab(c.key)}
-                      style={{ ...bellStyles.tab, ...(activeTab === c.key ? bellStyles.tabActive : {}) }}
-                    >
-                      {c.label}{unread > 0 ? ` (${unread})` : ''}
-                    </span>
-                  )
-                })
-              ) : (
-                <>
-                  <span className="agb-ui-tab"
-                    onClick={() => setActiveTab('all')}
-                    style={{ ...bellStyles.tab, ...(activeTab === 'all' ? bellStyles.tabActive : {}) }}
-                  >
-                    All Notifications
-                  </span>
-                  <span className="agb-ui-tab"
-                    onClick={() => setActiveTab('unread')}
-                    style={{ ...bellStyles.tab, ...(activeTab === 'unread' ? bellStyles.tabActive : {}) }}
-                  >
-                    Unread ({unreadCount})
-                  </span>
-                </>
-              )}
+              <span className="agb-ui-tab"
+                onClick={() => setActiveTab('all')}
+                style={{ ...bellStyles.tab, ...(activeTab === 'all' ? bellStyles.tabActive : {}) }}
+              >
+                All Notifications
+              </span>
+              <span className="agb-ui-tab"
+                onClick={() => setActiveTab('unread')}
+                style={{ ...bellStyles.tab, ...(activeTab === 'unread' ? bellStyles.tabActive : {}) }}
+              >
+                Unread ({unreadCount})
+              </span>
             </div>
 
             <DropdownList role="group" aria-label="Notification items" style={{ ...bellStyles.dropdownList, ...(isMobile ? bellStyles.dropdownListMobile : {}) }}>

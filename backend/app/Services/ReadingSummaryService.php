@@ -195,7 +195,7 @@ class ReadingSummaryService
         }
 
         if (! (int) $day->valid_primary_readings) {
-            return 'No Readings Yet';
+            return (int) $day->incomplete_readings ? 'Incomplete Data' : 'No Readings Yet';
         }
 
         return $warning > 0 ? 'Warning' : ((int) $day->incomplete_readings ? 'Incomplete Data' : 'Safe');

@@ -6,5 +6,5 @@ return [
     '2026_11_02_000200_add_house_assignment_to_sensors_mariadb.php' => '77da0850186b6bb5cd764ec288f3af9c48b270a32b8adf8d4444252f68bf8ce8',
     '2026_11_02_000300_add_house_provenance_to_monitoring_history_mariadb.php' => '580984bf9d6974420ec1280727717ffea19a52c91772ac8b1af5ff3bea2411a5',
     'FoundationReadiness.php' => '277b07af2d3cb15d94be05986f7e55ddfce54c8c6676f3a4e0355de7c87c61ad',
-    'MariaDbPoultryHouseSchema.php' => '35230b5b3bc4e49290529e134873dc471dd436423749300d134f26a02b63c786',
+    'MariaDbPoultryHouseSchema.php' => 'fb74375dd3652e03747c0a2678d8230178ffb38cb1b99dd8b31eed8fe2273287',
 ];

@@ -71,7 +71,7 @@ class VaccinationRequestController extends Controller
 
     private function notifyRequester(ServiceRequest $sr, string $title, string $message): void
     {
-        // Super Admin gets the same update for system-wide oversight.
+        // The central recipient policy suppresses routine oversight copies.
         SuperAdminNotifier::notify($title, preg_replace('/^Your /', 'The ', $message), 'Request Update', '/superadmin/service-requests');
 
         if (!$sr->requested_by) {
@@ -617,6 +617,18 @@ class VaccinationRequestController extends Controller
             'details' => "{$sr->request_number} — {$sr->farm->farm_name}",
             'type'    => ServiceTypes::activityType($sr->service_type),
         ]);
+
+        if ($sr->requestedBy?->role === 'farm_owner') {
+            Notification::create([
+                'user_id' => $sr->requested_by,
+                'title' => 'Service Request Rescheduled',
+                'message' => "Your {$sr->service_type} for \"{$sr->farm->farm_name}\" has been rescheduled to "
+                    .LocalTime::longDate($sr->scheduled_at).'. Reason: '.$sr->reschedule_reason,
+                'type' => 'Request Update',
+                'link' => '/farmowner/service-requests',
+                'is_read' => false,
+            ]);
+        }
 
         return response()->json([
             'success' => true,

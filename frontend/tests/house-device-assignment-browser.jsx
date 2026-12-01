@@ -58,7 +58,21 @@ const review = async () => {
   assert(dialog().textContent.includes('Earlier readings and alerts keep their recorded location'), 'Confirmation explains history preservation')
 }
 const button = text => [...document.querySelectorAll('button')].find(button => button.textContent === text)
-const choose = async (element, value) => { element.value = String(value); element.dispatchEvent(new Event('change', { bubbles: true })); await sleep(30) }
+const choose = async (element, value) => {
+  if (element === farmSelect()) {
+    const name = farms.find(farm => farm.id === Number(value)).farm_name
+    element.focus()
+    Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(element, name)
+    element.dispatchEvent(new Event('input', { bubbles: true }))
+    const option = () => [...dialog().querySelectorAll('[role="option"]')].find(node => node.textContent === name)
+    await wait(option)
+    option().click()
+  } else {
+    element.value = String(value)
+    element.dispatchEvent(new Event('change', { bubbles: true }))
+  }
+  await sleep(30)
+}
 const open = async () => { button('Change Assignment').click(); await wait(dialog) }
 const close = async () => { button('Cancel').click(); await wait(() => !dialog()); await sleep(40) }
 const select = async (farm, house) => { await choose(farmSelect(), farm); await wait(() => !houseSelect().disabled); if (house) await choose(houseSelect(), house) }
@@ -70,6 +84,7 @@ async function render(role = 'admin') {
 try {
   await render()
   assert(document.body.textContent.includes('No house assigned') && !document.body.textContent.includes(devices[0].device_key), 'Legacy farm assignment never invents a house or reveals a key')
+  assert(!requests.some(request => request.url === '/admin/farms'), 'Registration list does not load assignment options')
   await open()
   assert(farmSelect().value === '' && houseSelect().value === '' && save().disabled, 'Both choices start empty even for an assigned farm')
   await select(1)
@@ -112,7 +127,7 @@ try {
   await open(); delayFirstFarm = true; await choose(farmSelect(), 1); await wait(() => releaseFirstFarm)
   await choose(farmSelect(), 2); await wait(() => [...houseSelect().options].some(option => option.value === '21'))
   releaseFirstFarm(); await sleep(80)
-  assert(farmSelect().value === '2' && ![...houseSelect().options].some(option => option.value === '12'), 'Late responses from another farm cannot cross the selection boundary')
+  assert(farmSelect().value === 'Fixture Farm 2' && ![...houseSelect().options].some(option => option.value === '12'), 'Late responses from another farm cannot cross the selection boundary')
   delayFirstFarm = false; await close()
   passed.push('Changing farms resets house selection and ignores obsolete inventory responses')
 

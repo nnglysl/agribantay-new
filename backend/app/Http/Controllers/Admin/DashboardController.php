@@ -109,7 +109,7 @@ class DashboardController extends Controller
                 return [
                     'farm_id'          => $farm->id,
                     'farm_name'        => $farm->farm_name,
-                    'monitoring_assessment' => app(\App\Services\MonitoringAssessmentService::class)->farm($farm),
+                    'monitoring_assessment' => app(\App\Services\MonitoringAssessmentService::class)->displayFarm($farm),
                     'all_sensors'      => $allSensors,
                     'critical_count'   => $criticalCount,
                     'ammonia'          => $r->ammonia,

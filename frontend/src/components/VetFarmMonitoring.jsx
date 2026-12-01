@@ -1,3 +1,4 @@
+import MonitoringAssessmentNotes from './MonitoringAssessmentNotes'
 import { useMemo, useState } from 'react'
 import { useCachedFetch } from '../hooks/useCachedFetch'
 import { useMonitoringResource } from '../hooks/useMonitoringResource'
@@ -33,10 +34,11 @@ export default function VetFarmMonitoring({ farmId }) {
     <ProfileCard title="Farm Monitoring Summary" icon="monitor" action={<button type="button" className="fd-button fd-button--small" onClick={current.refresh}>Refresh</button>}>
       {current.error ? <p className="vm-message" role="alert">{current.error}</p> : !current.data ? <p className="vm-message" role="status">Loading farm monitoring…</p> : <>
         <div className="vm-summary">
-          <div><span className="vm-summary-label">Current farm condition</span><FarmBadge value={current.data.farm_assessment?.condition || 'Unavailable'} /></div>
+          <div><span className="vm-summary-label">Current farm condition</span><FarmBadge value={current.data.display_assessment?.condition || current.data.farm_assessment?.condition || 'Unavailable'} /></div>
           <div><span className="vm-summary-label">Selected source status</span><FarmBadge value={selected?.state || 'Not Monitored'} /></div>
           <div><span className="vm-summary-label">{timestamp ? 'Current reading recorded' : 'Last received (historical)'}</span><strong>{timestamp || lastReceived ? formatDateTime(timestamp || lastReceived) : 'No readings yet'}</strong></div>
         </div>
+        <MonitoringAssessmentNotes assessment={current.data.display_assessment} />{current.data.display_assessment?.message && <p className="vm-message">{current.data.display_assessment.message}</p>}
         <label className="vm-select">Current House / Device<select aria-label="Current monitoring source" value={source || selected?.key || ''} onChange={event => setSource(event.target.value)}>
           {!rows.length && <option value="">No source available</option>}
           {source && !selected && <option value={source}>Source no longer available</option>}

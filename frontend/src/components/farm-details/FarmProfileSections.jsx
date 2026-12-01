@@ -131,7 +131,7 @@ export function FarmMonitoring({ farm, devices, deviceActions }) {
     </ProfileCard>
     <ProfileCard title="Current Farm Condition" icon="check" className={`fd-condition fd-condition--${condition.toLowerCase().replaceAll(' ', '-')}`}>
       <div className="fd-condition-badges"><FarmBadge value={condition} icon={condition === 'Incomplete Data' ? 'info' : undefined} />{coverage.incomplete_data && condition !== 'Incomplete Data' && <FarmBadge value="Incomplete Data" icon="info" />}</div>
-      <p>{explanation}</p><p>{reporting} of {devices.length} assigned devices reporting</p>
+      {coverage.coverage_description && <p>{coverage.coverage_description}</p>}<p>{explanation}</p><p>{reporting} of {devices.length} assigned devices reporting</p>
     </ProfileCard>
   </div></div>
 }

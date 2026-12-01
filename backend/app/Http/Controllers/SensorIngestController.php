@@ -47,7 +47,8 @@ class SensorIngestController extends Controller
             return response()->json(['success' => false, 'message' => 'Device is inactive.'], 403);
         }
 
-        $farm = $sensor->farm;
+        // Serialize houses before the first snapshot read in this transaction.
+        $farm = $sensor->farm()->lockForUpdate()->first();
 
         if (! $farm) {
             return response()->json(['success' => false, 'message' => 'Device is not assigned to a farm.'], 409);
@@ -56,10 +57,17 @@ class SensorIngestController extends Controller
 
         $calibration = app(SensorCalibrationService::class);
 
+        // ADC rails/out-of-range counts are faults, not low ammonia. Keep
+        // valid measurements from the other probes in the same upload.
+        $ammoniaRaw = (float) $request->ammonia_raw;
+        $ammoniaFaulty = ! is_finite($ammoniaRaw) || $ammoniaRaw <= 0
+            || $ammoniaRaw >= (int) config('sensors.calibration.ammonia.adc_max', 4095)
+            || $ammoniaRaw != (int) $ammoniaRaw;
+
         // Real ppm once a clean-air baseline exists in config; otherwise the
         // documented placeholder scale, which the UI labels as uncalibrated.
-        $ammoniaPpm = $calibration->ammoniaPpm((int) $request->ammonia_raw, $sensor->device_name);
-        $ammonia = $ammoniaPpm ?? round(($request->ammonia_raw / 4095) * 100, 2);
+        $ammoniaPpm = $ammoniaFaulty ? null : $calibration->ammoniaPpm((int) $ammoniaRaw, $sensor->device_name);
+        $ammonia = $ammoniaFaulty ? null : ($ammoniaPpm ?? round(($ammoniaRaw / 4095) * 100, 2));
 
         // The cut points must follow the SCALE, not the metric. A calibrated
         // device reports ppm and is judged against 15/20 - 20 being the
@@ -69,6 +77,12 @@ class SensorIngestController extends Controller
         // the placeholder pair would have called 30 ppm - well past the legal
         // limit - merely Warning. See config/sensors.php for the sources.
         $ammoniaCuts = config($ammoniaPpm === null ? 'sensors.ammonia_placeholder' : 'sensors.ammonia_ppm');
+
+        // Like faulty moisture below, the non-null ENUM only carries a
+        // compatibility status. The null value excludes it from assessment.
+        $ammoniaStatus = $ammoniaFaulty
+            ? (app(CurrentMonitoringService::class)->latest($sensor, $farm->id)?->ammonia_status ?: 'Safe')
+            : $this->status($ammonia, $ammoniaCuts['warning'], $ammoniaCuts['critical']);
 
         // A raw ADC value of exactly 0 means the pin is reading no signal at
         // all — the probe is unplugged, unpowered, or wired to the wrong GPIO.
@@ -146,7 +160,7 @@ class SensorIngestController extends Controller
             'farm_id' => $farm->id,
             'sensor_id' => $sensor->id,
             'ammonia' => $ammonia,
-            'ammonia_status' => $this->status($ammonia, $ammoniaCuts['warning'], $ammoniaCuts['critical']),
+            'ammonia_status' => $ammoniaStatus,
             'temperature' => $request->temperature,
             'temperature_status' => $this->twoSidedStatus($request->temperature, 'temperature'),
             'humidity' => $request->humidity,
@@ -159,7 +173,10 @@ class SensorIngestController extends Controller
             // of it. ppm depends on constants that change whenever a device
             // is calibrated, so without the raw count every past reading is
             // locked to whichever formula happened to be deployed that day.
-            'ammonia_raw' => (int) $request->ammonia_raw,
+            // Preserve diagnostic counts only when the existing unsigned
+            // SMALLINT can store them; negative/oversized faults stay null.
+            'ammonia_raw' => $ammoniaRaw >= 0 && $ammoniaRaw <= 65535 && $ammoniaRaw == (int) $ammoniaRaw
+                ? (int) $ammoniaRaw : null,
             // Same reasoning, and moisture needs it more. The old placeholder
             // scale inverted cleanly, but neither the two-point nor the
             // polynomial conversion can be undone without the per-device
@@ -187,7 +204,7 @@ class SensorIngestController extends Controller
         $alerting = config('sensors.alerting_metrics', ['ammonia']);
 
         $values = [
-            'ammonia' => [$reading->ammonia_status, $reading->ammonia],
+            'ammonia' => $ammoniaFaulty ? null : [$ammoniaStatus, $ammonia],
             'temperature' => [$reading->temperature_status, $reading->temperature],
             'humidity' => [$reading->humidity_status, $reading->humidity],
             // A faulty probe shouldn't open or close moisture incidents — an

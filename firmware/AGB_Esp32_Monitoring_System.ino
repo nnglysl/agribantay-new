@@ -2,7 +2,7 @@
 #include <DHT.h>
 
 // =====================================================
-// AGRIBANTAY - DEVICE 1
+// AGRIBANTAY - DEVICE #
 // Production IoT Firmware
 // =====================================================
 
@@ -10,15 +10,15 @@
 #define DHT_PIN 4
 #define DHT_TYPE DHT22
 
-#define SOIL_PIN 34
-#define MQ137_PIN 35
+#define SOIL_PIN 35
+#define MQ137_PIN 34
 
 // ---------------- A7670C PINS ----------------
 #define MODEM_RX 16   // ESP32 RX2 <- A7670C TXD2
 #define MODEM_TX 17   // ESP32 TX2 -> A7670C RXD2
 
 // ---------------- DEVICE ID ----------------
-const char* DEVICE_KEY = "AGB-XXXXXXXX";   // <-- palitan ng key mula sa inventory. HUWAG i-commit ang totoo.
+const char* DEVICE_KEY = "AGB-********";   //
 
 // ---------------- API ----------------
 const char* API_URL =
@@ -540,7 +540,7 @@ void setup()
 
   Serial.println();
   Serial.println("=================================");
-  Serial.println("     AGRIBANTAY - DEVICE 1");
+  Serial.println("     AGRIBANTAY - DEVICE #");
   Serial.println("     PRODUCTION FIRMWARE");
   Serial.println("=================================");
 
@@ -617,7 +617,7 @@ void setup()
 
   Serial.println();
   Serial.println("=================================");
-  Serial.println("       DEVICE 1 READY");
+  Serial.println("       DEVICE # READY");
   Serial.println("=================================");
 }
 
@@ -653,19 +653,29 @@ void loop()
     float humidity =
       dht.readHumidity();
 
-    // -------------------------------
-    // READ SOIL SENSOR
-    // -------------------------------
+    // =====================================================
+    // INTEGRATED MULTI-SAMPLE NOISE SMOOTHING SEQUENCES
+    // =====================================================
 
-    int soilRaw =
-      analogRead(SOIL_PIN);
+    // --- 50-SAMPLE AVERAGING LOOP: SOIL MOISTURE ---
+    uint32_t soilSum = 0;
+    for (uint8_t i = 0; i < 50; i++) {
+      soilSum += analogRead(SOIL_PIN);
+      delay(2); // Short stabilization step between ADC hardware reads
+    }
+    // Calculate rounded mean value
+    int soilRaw = (int)((float)soilSum / 50.0f + 0.5f);
 
-    // -------------------------------
-    // READ MQ-137
-    // -------------------------------
+    // --- 50-SAMPLE AVERAGING LOOP: MQ-137 AMMONIA ---
+    uint32_t ammoniaSum = 0;
+    for (uint8_t i = 0; i < 50; i++) {
+      ammoniaSum += analogRead(MQ137_PIN);
+      delay(2); // Short stabilization step between ADC hardware reads
+    }
+    // Calculate rounded mean value
+    int ammoniaRaw = (int)((float)ammoniaSum / 50.0f + 0.5f);
 
-    int ammoniaRaw =
-      analogRead(MQ137_PIN);
+    // =====================================================
 
     // -------------------------------
     // CHECK DHT22

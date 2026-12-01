@@ -78,9 +78,15 @@ class HouseMonitoringService
 
     public function snapshot(User $actor, int $farmId): array
     {
-        return DB::transaction(function () use ($actor, $farmId) {
-            $farm = $this->farm($actor, $farmId);
-            $inventory = app(PoultryHouseService::class)->listing($actor, $farmId);
+        return DB::transaction(fn () => $this->forFarm($this->farm($actor, $farmId)));
+    }
+
+    /** Read-only snapshot for a farm already scoped by the calling controller. */
+    public function forFarm(Farm $farm, ?bool $foundationAvailable = null): array
+    {
+        return DB::transaction(function () use ($farm, $foundationAvailable) {
+            $farmId = $farm->id;
+            $inventory = app(PoultryHouseService::class)->monitoringInventory($farm, $foundationAvailable);
             $verified = in_array($inventory['inventory_status'], ['verified', 'dummy_approved'], true);
             $installed = $inventory['available'];
             $sensors = Sensor::where('farm_id', $farmId)->orderBy('id')->get();
@@ -111,11 +117,14 @@ class HouseMonitoringService
             $monitored = $verified ? $activeHouses->where('device_status', 'Active')->where('assignment_verified', true) : collect();
             $online = $monitored->where('connectivity', 'Online')->count();
             $awaiting = $monitored->where('connectivity', 'Awaiting first reading')->count();
+            $assessment = app(MonitoringAssessmentService::class);
+            $farmAssessment = $assessment->farm($farm);
 
             return ['farm_id' => $farmId, 'farm_name' => $farm->farm_name, 'inventory_status' => $inventory['inventory_status'],
                 'observed_at' => now()->toISOString(), 'rows' => array_merge($rows, $legacy->all()),
-                'farm_assessment' => app(MonitoringAssessmentService::class)->farm($farm),
-                'house_assessment' => app(MonitoringAssessmentService::class)->houses($rows),
+                'farm_assessment' => $farmAssessment,
+                'house_assessment' => $assessment->houses($rows),
+                'display_assessment' => $assessment->display($rows, $farmAssessment['device_assessments'], $inventory['inventory_status'], $farm->current_status),
                 'coverage' => ['known' => $verified, 'active_houses' => $verified ? $activeHouses->count() : null,
                     'monitored_houses' => $verified ? $monitored->count() : null,
                     'unmonitored_houses' => $verified ? $activeHouses->count() - $monitored->count() : null,
@@ -198,7 +207,7 @@ class HouseMonitoringService
                 }
                 $condition = 'CASE WHEN '.implode(' OR ', $critical)." THEN 'Critical' WHEN "
                     .implode(' OR ', $warning)." THEN 'Warning' WHEN ".implode(' AND ', $valid)
-                    ." THEN 'Safe' WHEN ".implode(' OR ', $valid)." THEN 'Incomplete Data' ELSE 'No Readings Yet' END";
+                    ." THEN 'Safe' ELSE 'Incomplete Data' END";
                 $query->whereRaw('('.$condition.') = ?', [$filters['condition']]);
             }
             $view = $filters['view'] ?? 'individual';

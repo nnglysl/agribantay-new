@@ -6,7 +6,7 @@ import { useCachedFetch } from '../../hooks/useCachedFetch'
 import { BACKGROUND_POLL_MS } from '../../constants/polling'
 import { useIsMobile } from '../../hooks/useIsMobile'
 import { serviceTypeBadgeStyle, serviceTypeLabel } from '../../utils/serviceBadgeStyle'
-import { DISPLAY_TIME_ZONE } from '../../utils/formatDate'
+import { formatDate } from '../../utils/formatDate'
 import { SkeletonStatCards, SkeletonBlock } from '../../components/Loading'
 
 export default function VetDashboard() {
@@ -45,7 +45,7 @@ export default function VetDashboard() {
   // the farm's popup. Called across a ref because the map and the request
   // list are sibling components here, not nested in one like Admin's.
   const handleSelectRequest = (request) => {
-    const farm = farms.find(f => f.id === request.farm_id)
+    const farm = farms.find(f => String(f.id) === String(request.farm_id))
     mapRef.current?.focusFarm(farm)
   }
 
@@ -66,7 +66,7 @@ export default function VetDashboard() {
       </p>
 
       <div style={{ ...styles.mainGrid, ...(isMobile ? styles.mainGridMobile : {}) }}>
-        <VetScheduleMap ref={mapRef} farms={farms} requests={scheduledRequests} activeTab={activeTab} />
+        <VetScheduleMap ref={mapRef} farms={farms} requests={scheduledRequests} />
         <ScheduledPanel
           items={scheduledRequests}
           isMobile={isMobile}
@@ -162,7 +162,7 @@ function ScheduledPanel({ items, isMobile, onSeeAll, activeTab: tab, onTabChange
               <div style={{ flex: 1, minWidth: 0 }}>
                 <div style={styles.rowName}>{r.farm_name}</div>
                 <div style={styles.rowDetail}>
-                  {new Date(r.scheduled_at).toLocaleDateString(undefined, { timeZone: DISPLAY_TIME_ZONE })}
+                  {formatDate(r.scheduled_at)}
                 </div>
               </div>
               <span style={{ ...styles.rowTag, ...serviceTypeBadgeStyle(r.service_type) }}>{type}</span>

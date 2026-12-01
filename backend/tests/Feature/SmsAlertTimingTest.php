@@ -94,9 +94,92 @@ class SmsAlertTimingTest extends TestCase
         return $reading;
     }
 
+    public function test_vets_with_accepted_requests_or_scheduled_inspections_get_no_monitoring_alerts(): void
+    {
+        $vet = User::create(['first_name' => 'Assigned', 'last_name' => 'Vet', 'mobile_number' => '09000000000', 'role' => 'vet', 'status' => 'active']);
+        $inspectionVet = User::create(['first_name' => 'Inspection', 'last_name' => 'Vet', 'mobile_number' => '09000000001', 'role' => 'vet', 'status' => 'active']);
+        $staff = User::create(['first_name' => 'Municipal', 'last_name' => 'Staff', 'mobile_number' => '09000000002', 'role' => 'admin', 'status' => 'active']);
+        $super = User::create(['first_name' => 'Super', 'last_name' => 'Admin', 'mobile_number' => '09000000003', 'role' => 'super_admin', 'status' => 'active']);
+        foreach ([['Critical','Safe'], ['Safe','Critical'], ['Critical','Critical']] as [$gas, $moisture]) {
+            $farm = $this->farm();
+            foreach (['Pending', 'Scheduled'] as $status) {
+                DB::table('service_requests')->insert(['farm_id' => $farm->id, 'status' => $status, 'accepted_by' => $vet->id]);
+            }
+            DB::table('inspections')->insert(['farm_id' => $farm->id, 'status' => 'Scheduled', 'assigned_to' => $inspectionVet->id]);
+            $reading = $this->record($farm, 'Safe');
+            $reading->update(['ammonia_status' => $gas, 'moisture_status' => $moisture]);
+            app(FarmStatusService::class)->syncStatus($farm->fresh());
+            app(FarmStatusService::class)->syncStatus($farm->fresh());
+            $this->assertSame(0, Notification::whereIn('user_id', [$vet->id, $inspectionVet->id])->count());
+            $this->assertSame(1, Notification::where('user_id', $farm->user_id)->where('title', 'Critical Farm Alert')->count());
+            foreach ([$staff, $super] as $recipient) {
+                $this->assertSame(1, Notification::where('user_id', $recipient->id)->where('link', '/admin/farms/'.$farm->id)->count());
+            }
+        }
+    }
+
+    public function test_monitoring_recipient_matrix_and_transition_deduplication_are_preserved(): void
+    {
+        $farm = $this->farm();
+        $users = [];
+        foreach (['admin', 'super_admin', 'vet'] as $role) {
+            $users[$role] = User::create(['first_name' => 'Test', 'last_name' => $role,
+                'mobile_number' => '09000000000', 'role' => $role, 'status' => 'active']);
+        }
+        DB::table('service_requests')->insert(['farm_id' => $farm->id, 'status' => 'Scheduled', 'accepted_by' => $users['vet']->id]);
+        foreach (['Warning', 'Critical', 'Safe'] as $status) {
+            $this->record($farm, $status);
+            app(FarmStatusService::class)->syncStatus($farm->fresh());
+        }
+        $this->assertSame(['Farm Condition Warning', 'Critical Farm Alert', 'Farm Condition Normalized'],
+            Notification::where('user_id', $farm->user_id)->orderBy('id')->pluck('title')->all());
+        foreach (['admin', 'super_admin'] as $role) {
+            $this->assertSame(['Critical Condition Detected'],
+                Notification::where('user_id', $users[$role]->id)->pluck('title')->all());
+        }
+        $this->assertSame(0, Notification::where('user_id', $users['vet']->id)->count());
+    }
+
+    public function test_a_vet_account_with_an_old_farm_owner_association_gets_no_monitoring_notice(): void
+    {
+        $vet = User::create(['first_name' => 'Former Owner', 'last_name' => 'Vet',
+            'mobile_number' => '09000000000', 'role' => 'vet', 'status' => 'active']);
+        $farm = $this->farm($vet);
+        $this->record($farm, 'Critical');
+        app(FarmStatusService::class)->syncStatus($farm->fresh());
+        $this->assertSame(0, Notification::where('user_id', $vet->id)->count());
+        $this->assertSame(1, SmsLog::where('farm_id', $farm->id)->count());
+    }
+
     private function state(Farm $farm): FarmSmsAlertState
     {
         return FarmSmsAlertState::where('farm_id', $farm->id)->firstOrFail();
+    }
+
+    public function test_checker_recovers_unprocessed_current_reading_after_transition_rollback(): void
+    {
+        $farm = $this->farm();
+        $sensor = $farm->sensors()->firstOrFail();
+        $sensor->update(['last_seen_at' => now()]);
+        SensorReading::create(['farm_id' => $farm->id, 'sensor_id' => $sensor->id,
+            'ammonia' => 40, 'ammonia_status' => 'Critical', 'moisture' => 10, 'moisture_status' => 'Safe']);
+
+        DB::beginTransaction();
+        try {
+            app(FarmStatusService::class)->syncStatus($farm);
+        } finally {
+            DB::rollBack();
+        }
+        $this->assertSame('Safe', $farm->fresh()->current_status);
+        $this->assertSame(0, FarmSmsAlertState::count());
+        $this->assertSame(0, Notification::count());
+        Http::assertNothingSent();
+
+        $this->artisan('sms-alerts:check')->assertSuccessful();
+        $this->artisan('sms-alerts:check')->assertSuccessful();
+        $this->assertSame('Critical', $farm->fresh()->current_status);
+        $this->assertSame(1, Notification::where('user_id', $farm->user_id)->count());
+        Http::assertSentCount(1);
     }
 
     private function atLocal(string $time): void

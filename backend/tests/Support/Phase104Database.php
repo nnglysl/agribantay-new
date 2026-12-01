@@ -17,7 +17,7 @@ class Phase104Database
             throw new RuntimeException('Private Phase 10.4 runtime configuration required.');
         }
         $c = json_decode(file_get_contents($path), true, 512, JSON_THROW_ON_ERROR);
-        if (($c['host'] ?? '') !== '127.0.0.1' || (int) ($c['port'] ?? 0) !== 3307
+        if (($c['host'] ?? '') !== '127.0.0.1' || ! is_int($c['port'] ?? null) || $c['port'] < 3307 || $c['port'] > 3399
             || realpath($c['directory'] ?? '') !== $directory
             || realpath($c['datadir'] ?? '') !== realpath($directory.'/data')) {
             throw new RuntimeException('Unexpected Phase 10.4 connection or data directory.');
@@ -31,10 +31,10 @@ class Phase104Database
         if ($database !== null && ! preg_match('/\Aagribantay_phase4_test_[a-f0-9]{12}\z/', $database)) {
             throw new RuntimeException('Disposable schema namespace required.');
         }
-        $pdo = new PDO('mysql:host=127.0.0.1;port=3307'.($database ? ';dbname='.$database : ''), $user ?? $c['username'], $password ?? $c['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
+        $pdo = new PDO('mysql:host=127.0.0.1;port='.$c['port'].($database ? ';dbname='.$database : ''), $user ?? $c['username'], $password ?? $c['password'], [PDO::ATTR_ERRMODE => PDO::ERRMODE_EXCEPTION, PDO::ATTR_DEFAULT_FETCH_MODE => PDO::FETCH_ASSOC]);
         $identity = $pdo->query('SELECT VERSION() AS version,@@port AS port,@@datadir AS datadir,@@bind_address AS bind_address')->fetch();
         if (! preg_match('/\A(?:5\.5\.5-)?11\.8\.9-MariaDB(?:[-+].*)?\z/i', $identity['version'])
-            || (int) $identity['port'] !== 3307 || $identity['bind_address'] !== '127.0.0.1'
+            || (int) $identity['port'] !== $c['port'] || $identity['bind_address'] !== '127.0.0.1'
             || realpath($identity['datadir']) !== realpath($c['datadir'])) {
             throw new RuntimeException('Server identity does not match the isolated MariaDB 11.8.9 runtime.');
         }

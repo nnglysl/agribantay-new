@@ -1,3 +1,4 @@
+import MonitoringAssessmentNotes from './MonitoringAssessmentNotes'
 import { useId, useState } from 'react'
 import { useMonitoringResource as useResource } from '../hooks/useMonitoringResource'
 import { formatValue } from '../constants/sensorConditions'
@@ -67,6 +68,8 @@ function Monitoring({ farmId, cards, snapshot, farmer }) {
   const display = filtered
   return <div className="hm">{tabs}<section className="hm-panel" aria-label="House monitoring" {...panelProps}>
     <div className="hm-heading"><h2>{cards ? farmer ? 'Your Poultry House' : 'House Monitoring' : history ? 'Reading History' : 'Current Readings'}</h2>{!snapshot && (cards || !history) && <button onClick={current.refresh}>{farmer ? 'Refresh readings' : 'Refresh'}</button>}</div>
+    {!history && data.display_assessment && <p className="hm-note"><strong>Current farm condition: {data.display_assessment.condition}.</strong> {data.display_assessment.message}</p>}
+    {!history && <MonitoringAssessmentNotes assessment={data.display_assessment} />}
     <div className={`hm-controls${!cards && !history ? ' hm-controls--current' : ''}`}><label>{farmer ? 'Poultry House' : 'House / Device'}<select aria-label="Monitoring house" value={cards ? house || String(selected?.poultry_house_id || selected?.key || '') : house} onChange={event => chooseHouse(event.target.value)}>
       <option value="">{cards ? 'Choose a house / device' : 'All houses'}</option>{houses.map(row => <option key={row.key} value={row.poultry_house_id}>{row.house_name}{row.house_status === 'Inactive' ? ' (Inactive)' : ''}</option>)}
       {cards ? currentRows.map(row => <option key={row.key} value={row.key}>{placementLabel(row, farmer)} · {row.device_name}</option>) : history && <option value="unknown">Historical farm-level readings (no house)</option>}</select></label>

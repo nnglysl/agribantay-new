@@ -124,12 +124,16 @@ class FarmControlDocumentTest extends TestCase
     {
         $this->travelTo(now()->setDate(2026, 10, 31)->setTime(18, 0));
         $first = $this->upload(file: $this->pdf('first.pdf'))->assertCreated()->json('data.id');
+        $this->listing($this->a, '?previous_only=1')->assertOk()->assertJsonPath('data.total', 0)
+            ->assertJsonPath('data.latest.odor_control.id', $first);
         $path = FarmControlDocument::findOrFail($first)->file_path;
         $bytes = Storage::disk('local')->get($path);
         $last = $this->upload(file: $this->pdf('second.pdf'))->assertCreated()->json('data.id');
         $this->listing($this->a)->assertOk()->assertJsonPath('data.latest.odor_control.id', $last)
             ->assertJsonPath('data.items.1.status', 'Previous Submission')->assertJsonPath('data.items.1.original_name', 'first.pdf')
             ->assertJsonPath('data.items.0.uploaded_at', 'Nov 01, 2026 2:00 AM');
+        $this->listing($this->a, '?previous_only=1')->assertOk()->assertJsonPath('data.total', 1)
+            ->assertJsonPath('data.items.0.id', $first)->assertJsonPath('data.latest.odor_control.id', $last);
         $this->assertSame($bytes, Storage::disk('local')->get($path));
         $this->getJson($this->fileUrl($this->a, $first))->assertOk();
         $this->assertCount(2, Storage::disk('local')->allFiles());

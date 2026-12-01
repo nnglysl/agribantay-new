@@ -5,6 +5,8 @@ import './device-assignment-dialog.css'
 // Both authorized device interfaces use the same explicit selection contract.
 export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, onClose, onSuccess }) {
   const [farms, setFarms] = useState(suppliedFarms || [])
+  const [farmsLoading, setFarmsLoading] = useState(!suppliedFarms)
+  const [farmsError, setFarmsError] = useState('')
   const [farmId, setFarmId] = useState('')
   const [houseId, setHouseId] = useState('')
   const [inventory, setInventory] = useState(null)
@@ -28,14 +30,22 @@ export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, o
     return () => { document.body.style.overflow = overflow; if (previous?.isConnected) previous.focus() }
   }, [])
   useEffect(() => {
-    if (suppliedFarms) return
+    if (suppliedFarms) {
+      setFarms(suppliedFarms)
+      setFarmsLoading(false)
+      setFarmsError('')
+      return
+    }
     const controller = new AbortController()
+    setFarmsLoading(true)
+    setFarmsError('')
     api.get('/admin/farms', { signal: controller.signal }).then(response => {
       if (!controller.signal.aborted) {
         const rows = response.data?.data?.data ?? response.data?.data ?? []
         setFarms(Array.isArray(rows) ? rows : [])
       }
-    }).catch(() => { if (!controller.signal.aborted) setError('Farms could not be loaded. Close and try again.') })
+    }).catch(() => { if (!controller.signal.aborted) setFarmsError('Farms could not be loaded. Close and try again.') })
+      .finally(() => { if (!controller.signal.aborted) setFarmsLoading(false) })
     return () => controller.abort()
   }, [suppliedFarms])
   useEffect(() => {
@@ -133,7 +143,7 @@ export default function DeviceAssignmentDialog({ device, farms: suppliedFarms, o
       <label htmlFor="device-assignment-farm">Farm *</label>
       <div className="device-assignment-combobox" ref={farmCombobox}>
         <input id="device-assignment-farm" role="combobox" aria-expanded={farmOpen} aria-controls="device-assignment-farm-list" aria-autocomplete="list" autoComplete="off" value={farmOpen ? farmQuery : (selectedFarm?.farm_name || '')} placeholder="Type to find a farm" disabled={busy || retry || stale || !!confirmation} onFocus={() => { setFarmQuery(selectedFarm?.farm_name || ''); setFarmOpen(true) }} onChange={event => { setFarmQuery(event.target.value); setFarmOpen(true); setFarmIndex(-1) }} onKeyDown={farmKeyDown} />
-        {farmOpen && <div id="device-assignment-farm-list" role="listbox" className="device-assignment-farm-list">{matches.length ? matches.map((farm, index) => <button type="button" role="option" aria-selected={String(farm.id) === farmId} className={index === farmIndex ? 'is-active' : ''} key={farm.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseFarm(String(farm.id))}><strong>{farm.farm_name}</strong>{(farm.barangay || farm.address) && <small>{farm.barangay || farm.address}</small>}</button>) : <p>No matching farms found</p>}</div>}
+        {farmOpen && <div id="device-assignment-farm-list" role="listbox" aria-busy={farmsLoading} className="device-assignment-farm-list">{farmsLoading ? <p role="status">Loading farms...</p> : farmsError ? <p className="device-assignment-error" role="alert">{farmsError}</p> : matches.length ? matches.map((farm, index) => <button type="button" role="option" aria-selected={String(farm.id) === farmId} className={index === farmIndex ? 'is-active' : ''} key={farm.id} onMouseDown={event => event.preventDefault()} onClick={() => chooseFarm(String(farm.id))}><strong>{farm.farm_name}</strong>{(farm.barangay || farm.address) && <small>{farm.barangay || farm.address}</small>}</button>) : <p>No matching farms found</p>}</div>}
       </div>
       <label htmlFor="device-assignment-house">Poultry House *</label>
       <select id="device-assignment-house" value={houseId} disabled={!verified || loading || busy || retry || stale || !!confirmation} onChange={event => setHouseId(event.target.value)} required>

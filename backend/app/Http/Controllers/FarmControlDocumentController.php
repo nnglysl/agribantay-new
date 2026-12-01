@@ -44,6 +44,7 @@ class FarmControlDocumentController extends Controller
             $latest = $farm->controlDocuments()->whereIn('id', $farm->controlDocuments()
                 ->selectRaw('MAX(id)')->groupBy('category'))->get()->keyBy('category');
             $query = $farm->controlDocuments()->getQuery()->orderByDesc('id');
+            if ($request->boolean('previous_only')) $query->whereNotIn('id', $latest->pluck('id'));
             if ($request->filled('category')) $query->where('category', $request->category);
             $rows = TableQuery::rows($query, $request)->map(fn ($doc) => $doc->toSummary($latest->get($doc->category)?->id === $doc->id));
 

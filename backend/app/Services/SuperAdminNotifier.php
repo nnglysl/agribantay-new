@@ -7,17 +7,19 @@ use App\Models\User;
 use Illuminate\Support\Facades\Auth;
 
 /**
- * System-wide oversight notifications for Super Admins. Inspection and
- * service-request events already notify the farmer/admin/vet involved; this
- * adds the Super Admin as a recipient so their dashboard's Inspections and
- * Service Requests tabs reflect what is happening across all farms.
- * Uses the existing notifications table/types — no separate system.
+ * Routine inspection and service-request events remain in their oversight
+ * modules, without adding Super Admin bell notifications. Monitoring and
+ * annual compliance notices keep their existing separate delivery paths.
  * The acting user is skipped so a Super Admin never notifies themself.
  */
 class SuperAdminNotifier
 {
     public static function notify(string $title, string $message, string $type, string $link): void
     {
+        if (in_array($type, ['Request Update', 'Inspection Scheduled', 'Inspection Rescheduled', 'Inspection Cancelled', 'Inspection Completed'], true)) {
+            return;
+        }
+
         $recipients = User::where('role', 'super_admin')
             ->where('status', 'active')
             ->when(Auth::id(), fn ($q) => $q->where('id', '!=', Auth::id()))

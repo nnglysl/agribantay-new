@@ -1,3 +1,4 @@
+import MonitoringAssessmentNotes from '../../components/MonitoringAssessmentNotes'
 import { useState } from 'react'
 import { useNavigate } from 'react-router-dom'
 import FarmerLayout from '../../components/FarmerLayout'
@@ -10,11 +11,10 @@ import { BACKGROUND_POLL_MS } from '../../constants/polling'
 import { dashboardSummary, houseDisplayCondition, houseMainIssue } from '../../utils/farmDashboardSummary'
 import './farmer-dashboard.css'
 
-const LABELS = { 'Incomplete Data': 'Incomplete Monitoring' }
 const conditionTone = condition => ({ Safe: 'safe', Warning: 'warning', Critical: 'critical', Offline: 'offline' })[condition] || 'neutral'
 function Badge({ condition }) {
   const tone = conditionTone(condition)
-  return <span className={`fdb-badge fdb-badge--${tone}`}>{LABELS[condition] || condition}</span>
+  return <span className={`fdb-badge fdb-badge--${tone}`}>{condition}</span>
 }
 function explanation(condition) {
   return ({ Safe: 'Current ammonia and manure moisture readings are within the safe range.', Warning: 'Current ammonia or manure moisture readings need attention.', Critical: 'Current ammonia or manure moisture readings need immediate attention.',
@@ -22,6 +22,7 @@ function explanation(condition) {
     'Incomplete Data': 'Some readings are missing. A safe condition cannot be confirmed.', 'Pending Setup': 'No active monitoring device is assigned to this farm.' })[condition] || 'Current farm condition is unavailable.'
 }
 function conditionMessage(summary) {
+  if (summary.assessment?.message) return summary.assessment.message
   if (summary.active.length === 0) return 'No active poultry houses are currently registered.'
   if (summary.counts.unmonitored === summary.active.length) return 'No poultry houses are currently being monitored.'
   const attention = (summary.counts.Critical || 0) + (summary.counts.Warning || 0)
@@ -65,7 +66,7 @@ function DashboardForFarm() {
     <main className="fdb" aria-label="Farm dashboard summary">
       <div className="fdb-top">
       <section className="fdb-condition fdb-card" data-tone={conditionTone(summary.condition)} aria-label="Overall Farm Condition">
-        <div className="fdb-condition-main"><div className="fdb-condition-copy"><div className="fdb-condition-heading"><h2>Farm Condition</h2><Badge condition={summary.condition} /></div><p>{conditionMessage(summary)}</p>
+        <div className="fdb-condition-main"><div className="fdb-condition-copy"><div className="fdb-condition-heading"><h2>Farm Condition</h2><Badge condition={summary.condition} /></div><p>{conditionMessage(summary)}</p><MonitoringAssessmentNotes assessment={summary.assessment} />
         </div></div>
       </section>
       {data.cleanout_compliance ? <CleanoutCompliance status={data.cleanout_compliance} compact variant="dashboard" /> : <section className="fdb-card"><h2>Manure Clean-out Compliance</h2><p>Compliance information unavailable.</p></section>}

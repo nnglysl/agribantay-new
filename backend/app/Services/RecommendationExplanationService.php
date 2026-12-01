@@ -31,8 +31,8 @@ class RecommendationExplanationService
 
     public function __construct()
     {
-        $this->apiKey = config('services.gemini.api_key');
-        $this->model  = config('services.gemini.model', 'gemini-3.5-flash');
+        $this->apiKey = trim((string) config('services.gemini.api_key', ''));
+        $this->model  = config('services.gemini.model') ?: 'gemini-3.5-flash';
     }
 
     public function explain(array $facts): ?array

@@ -311,7 +311,7 @@ export default function VaccinationRequests() {
                   <th style={styles.th}>Farm</th>
                   <th style={styles.th}>Type</th>
                   <th style={styles.th}>Farm Owner</th>
-                  <th style={styles.th}>Date</th>
+                  <th style={styles.th}>{tab === 'scheduled' ? 'Scheduled Date' : 'Date'}</th>
                   <th style={styles.th}>Status</th>
                   <th style={styles.th}>Handled By</th>
                   <th className="agb-table-actions-cell" style={{ ...styles.th, textAlign: 'right' }}>Actions</th>
@@ -336,7 +336,7 @@ export default function VaccinationRequests() {
                         </span>
                       </td>
                       <td style={styles.td}>{r.owner_name}</td>
-                      <td style={styles.td}>{r.created_at ? formatDate(r.created_at) : '—'}</td>
+                      <td style={styles.td}>{formatDate(tab === 'scheduled' ? r.scheduled_at : r.created_at)}</td>
                       <td style={styles.td}>
                         <span style={{ ...BADGE_SHAPE, ...requestStatusBadgeStyle(requestDisplayStatus(r)) }}>
                           {requestDisplayStatus(r)}

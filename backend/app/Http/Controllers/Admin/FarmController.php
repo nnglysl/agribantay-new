@@ -118,10 +118,6 @@ class FarmController extends Controller
 
         $statusService = app(FarmStatusService::class);
 
-        foreach ($farms as $farm) {
-            $statusService->syncStatus($farm);
-        }
-
         $ownerFarmCounts = Farm::whereIn('user_id', $farms->pluck('user_id')->filter()->unique())
             ->groupBy('user_id')
             ->selectRaw('user_id, COUNT(*) AS total')
@@ -136,7 +132,7 @@ class FarmController extends Controller
                 ->filter()
                 ->values();
 
-            $assessment = app(\App\Services\MonitoringAssessmentService::class)->farm($farm);
+            $assessment = app(\App\Services\MonitoringAssessmentService::class)->displayFarm($farm);
             $displayStatus = $assessment['condition'];
 
             return [
@@ -192,27 +188,26 @@ class FarmController extends Controller
     {
         $farms = Farm::whereNotNull('latitude')
             ->whereNotNull('longitude')
-            ->with(['sensors', 'latestReading', 'sensorReadings' => function ($q) {
-                $q->latest()->limit(1);
-            }])
             ->get();
 
-        $statusService = app(FarmStatusService::class);
+        // The foundation is shared by every farm in this read-only response.
+        $foundationAvailable = $farms->isNotEmpty()
+            && app(\App\Services\PoultryHouseService::class)->installed();
 
-        foreach ($farms as $farm) {
-            $statusService->syncStatus($farm);
-        }
+        $farms = $farms->map(function ($farm) use ($foundationAvailable) {
+            $assessment = app(\App\Services\MonitoringAssessmentService::class)->displayFarm($farm, $foundationAvailable);
 
-        $farms = $farms->map(fn ($f) => [
-            'id' => $f->id,
-            'farm_name' => $f->farm_name,
-            'owner_name' => $f->owner_name,
-            'barangay' => $f->barangay,
-            'latitude' => $f->latitude,
-            'longitude' => $f->longitude,
-            'current_status' => $statusService->displayStatus($f),
-            'monitoring_assessment' => app(\App\Services\MonitoringAssessmentService::class)->farm($f),
-        ]);
+            return [
+                'id' => $farm->id,
+                'farm_name' => $farm->farm_name,
+                'owner_name' => $farm->owner_name,
+                'barangay' => $farm->barangay,
+                'latitude' => $farm->latitude,
+                'longitude' => $farm->longitude,
+                'current_status' => $assessment['condition'],
+                'monitoring_assessment' => $assessment,
+            ];
+        });
 
         return response()->json([
             'success' => true,
@@ -330,8 +325,8 @@ class FarmController extends Controller
             ->with('sensor')->orderByDesc('created_at')->orderByDesc('id')->limit(1)->get());
 
         $statusService = app(FarmStatusService::class);
-        $farm->display_status = $statusService->displayStatus($farm);
-        $farm->monitoring_assessment = app(\App\Services\MonitoringAssessmentService::class)->farm($farm);
+        $farm->monitoring_assessment = app(\App\Services\MonitoringAssessmentService::class)->displayFarm($farm);
+        $farm->display_status = $farm->monitoring_assessment['condition'];
         // Device communication state (Pending Setup / Online / Offline) —
         // derived from sensors.last_seen_at, not from whether a reading exists.
         $farm->connectivity = $statusService->connectivity($farm);

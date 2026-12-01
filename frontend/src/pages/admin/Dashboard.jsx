@@ -1,4 +1,4 @@
-import { useState } from 'react'
+import { useEffect, useRef, useState } from 'react'
 import { GREEN } from '../../theme/green'
 import FarmIcon from '../../components/farm-details/FarmIcon'
 import AdminLayout from '../../components/AdminLayout'
@@ -11,8 +11,17 @@ import { SkeletonStatCards, SkeletonBlock } from '../../components/Loading'
 
 export default function AdminDashboard() {
   const { data, loading, error } = useCachedFetch('/admin/dashboard', {}, { pollMs: BACKGROUND_POLL_MS })
-  const { data: mapFarms } = useCachedFetch('/admin/farms-map', {}, { pollMs: BACKGROUND_POLL_MS })
+  const { data: mapFarms, loading: mapLoading, error: mapError, refetch: refetchMap } = useCachedFetch('/admin/farms-map', {}, { pollMs: BACKGROUND_POLL_MS })
   const { data: inspectionsData } = useCachedFetch('/admin/inspections', {}, { pollMs: BACKGROUND_POLL_MS })
+  const cachedEmptyMap = useRef(mapFarms?.length === 0)
+  useEffect(() => {
+    if (cachedEmptyMap.current) {
+      cachedEmptyMap.current = false
+      refetchMap()
+    }
+    // Revalidate an empty map once on entry, before the first scheduled poll.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [])
   const isMobile = useIsMobile()
   const [modalOpen, setModalOpen] = useState(null)
 
@@ -54,6 +63,8 @@ export default function AdminDashboard() {
       </div>
 
       <h3 style={styles.mapTitle}>Farm monitoring map</h3>
+      {mapLoading && <p role="status">Loading farm locations…</p>}
+      {mapError && <p role="alert">Farm locations could not be loaded. <button type="button" onClick={refetchMap}>Retry</button></p>}
       <FarmMap
         farms={mapFarms || []}
         alerts={data.critical_farms}
@@ -73,6 +84,7 @@ export default function AdminDashboard() {
                   <span style={{ ...styles.badge, backgroundColor: '#c0392b' }}>{f.critical_count} Critical</span>
                   {f.monitoring_assessment?.incomplete_data && <span>Incomplete Data</span>}
                 </div>
+                {f.monitoring_assessment?.coverage_description && <p>{f.monitoring_assessment.coverage_description}</p>}
                 <div style={styles.sensorTableRow}>
                   {(f.all_sensors || []).map(s => (
                     <div key={s.type} style={styles.sensorCell}>

@@ -70,19 +70,17 @@ export default function SuperAdminDashboard() {
       </div>
 
       <h3 style={styles.mapTitle}>Farm monitoring map</h3>
-      <div style={styles.mapWrap}>
-        <FarmMap
-          farms={mapFarms || []}
-          alerts={data.critical_farms}
-          inspections={upcomingThisMonth}
-          onSeeAllAlerts={() => setModalOpen('critical')}
-          onSeeAllInspections={() => setModalOpen('inspections')}
-          monthLabel={monthLabel}
-          onPrevMonth={prevMonth}
-          onNextMonth={nextMonth}
-          variant="needsAttention"
-        />
-      </div>
+      <FarmMap
+        farms={mapFarms || []}
+        alerts={data.critical_farms}
+        inspections={upcomingThisMonth}
+        onSeeAllAlerts={() => setModalOpen('critical')}
+        onSeeAllInspections={() => setModalOpen('inspections')}
+        monthLabel={monthLabel}
+        onPrevMonth={prevMonth}
+        onNextMonth={nextMonth}
+        variant="needsAttention"
+      />
 
       {modalOpen === 'critical' && (
         <ListModal
@@ -102,6 +100,7 @@ export default function SuperAdminDashboard() {
                   <span style={styles.critBadge}>{f.critical_count} Critical</span>
                   {f.monitoring_assessment?.incomplete_data && <span>Incomplete Data</span>}
                 </div>
+                {f.monitoring_assessment?.coverage_description && <p>{f.monitoring_assessment.coverage_description}</p>}
                 <div style={styles.sensorTableRow}>
                   {(f.all_sensors || []).map(s => (
                     <div key={s.type} style={styles.sensorCell}>
@@ -221,7 +220,6 @@ const styles = {
   complianceLabel: { fontSize: '12px', color: GREEN.soft, marginTop: '6px', lineHeight: 1.4, order: 1 },
 
   mapTitle: { fontSize: '15px', fontWeight: 700, color: '#16311d', marginTop: '4px', marginBottom: '12px' },
-  mapWrap: { border: '1px solid #e7e8e0', borderRadius: '14px', overflow: 'hidden' },
 
   emptyText: { fontSize: '13px', color: '#9aa79d' },
   modalFooterLink: { display: 'block', width: '100%', marginTop: '14px', padding: '10px 0', borderRadius: '10px', border: '1px solid #dcdfd6', backgroundColor: '#fff', color: GREEN.primary, fontSize: '13px', fontWeight: 700, cursor: 'pointer', fontFamily: "'Inter', sans-serif" },

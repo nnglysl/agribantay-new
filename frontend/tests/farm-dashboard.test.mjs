@@ -4,23 +4,31 @@ import React from 'react'
 import { renderToStaticMarkup } from 'react-dom/server'
 import { MemoryRouter } from 'react-router-dom'
 import { createServer } from 'vite'
+import { execFileSync } from 'node:child_process'
+import { fileURLToPath } from 'node:url'
 import { dashboardSummary, houseMainIssue } from '../src/utils/farmDashboardSummary.js'
 
-let server, Dashboard
+let server, Dashboard, VetMonitoring, AdminMonitoring
 before(async () => {
-  server = await createServer({ server: { middlewareMode: true }, appType: 'custom', plugins: [{ name: 'dashboard-fixtures', enforce: 'pre',
+  server = await createServer({ server: { middlewareMode: true }, appType: 'custom', ssr: { noExternal: ['leaflet'] }, plugins: [{ name: 'dashboard-fixtures', enforce: 'pre',
     resolveId(source) {
+      if (source === 'leaflet') return '\0dashboard-leaflet'
       if (source.endsWith('/hooks/useCachedFetch')) return '\0dashboard-fetch'
       if (source.endsWith('/hooks/useSelectedFarm')) return '\0dashboard-selection'
+      if (source.endsWith('/hooks/useMonitoringResource')) return '\0dashboard-monitoring'
       if (source.endsWith('/components/FarmerLayout')) return '\0dashboard-layout'
     },
     load(id) {
-      if (id === '\0dashboard-fetch') return `export function useCachedFetch(url) { return { data: url?.includes('insights') ? globalThis.__dashboardFixture.insight : globalThis.__dashboardFixture.data, loading: false, error: '', refetch() {} } }`
+      if (id === '\0dashboard-leaflet') return 'export default {}'
+      if (id === '\0dashboard-fetch') return `export function useCachedFetch(url) { return { data: url?.includes('readings-history') ? { hours: 24, devices: [] } : url?.includes('insights') ? globalThis.__dashboardFixture.insight : globalThis.__dashboardFixture.data, loading: false, error: '', refetch() {} } }`
+      if (id === '\0dashboard-monitoring') return 'export function useMonitoringResource() { return { data: globalThis.__dashboardFixture.data.house_monitoring, error: null, refresh() {} } }'
       if (id === '\0dashboard-selection') return 'export function useSelectedFarm() { return { selectedFarmId: 1, farmsLoading: false } }'
       if (id === '\0dashboard-layout') return 'export default function Layout({children}) { return children }'
     },
   }] })
   Dashboard = (await server.ssrLoadModule('/src/pages/farmowner/Dashboard.jsx')).default
+  VetMonitoring = (await server.ssrLoadModule('/src/components/VetFarmMonitoring.jsx')).default
+  AdminMonitoring = (await server.ssrLoadModule('/src/components/HouseMonitoring.jsx')).default
 })
 after(async () => { await server?.close(); delete globalThis.__dashboardFixture })
 
@@ -50,16 +58,48 @@ test('counts include registered Inactive houses but exclude them from current se
   assert.ok(render(payload).includes('Total registered · 1 Inactive'))
 })
 
-test('house assessment controls the farm badge even when legacy device assessment disagrees', () => {
+test('an older house assessment cannot hide a Critical device assessment', () => {
   const payload = data([row(1, 'Safe'), row(2, 'Not Monitored', { device_id: null, device_status: null, assignment_verified: false })], 'Critical')
   payload.house_monitoring.house_assessment = { condition: 'Safe', reporting_houses: 1, not_monitored_houses: 1, coverage_incomplete: true }
   const summary = dashboardSummary(payload)
-  assert.equal(summary.condition, 'Safe')
+  assert.equal(summary.condition, 'Critical')
   assert.deepEqual(summary.counts, { total: 2, Critical: 0, Warning: 0, unmonitored: 1 })
   const html = render(payload)
-  assert.ok(html.includes('fdb-badge--safe') && html.includes('Monitoring is incomplete for 1 house.'))
-  assert.ok(!html.includes('fdb-badge--critical'))
+  assert.ok(html.includes('fdb-badge--critical') && html.includes('Monitoring is incomplete for 1 house.'))
 })
+
+const backendFixtures = JSON.parse(execFileSync(process.env.PHP_BINARY || 'php', [
+  fileURLToPath(new URL('../../backend/tests/Unit/MonitoringDisplayIsolation.test.php', import.meta.url)), '--json',
+], { encoding: 'utf8' }))
+
+for (const fixture of backendFixtures) {
+  test(`shared backend result reaches Owner, Admin/Super Admin and Vet views: ${fixture.name}`, () => {
+    const assessment = fixture.display_assessment
+    const payload = data(fixture.rows, assessment.condition)
+    payload.monitoring_assessment = assessment
+    payload.house_monitoring.display_assessment = assessment
+    payload.house_monitoring.inventory_status = fixture.inventory_status || 'verified'
+    // Retained/device-based status can differ from the current display.
+    payload.house_monitoring.farm_assessment = { condition: 'Critical' }
+    const owner = render(payload)
+    const ownerLabel = assessment.condition
+    assert.ok(owner.includes(`>${ownerLabel}</span>`), 'Owner receives the shared condition')
+    assert.equal(dashboardSummary(payload).condition, assessment.condition)
+    const vet = renderToStaticMarkup(React.createElement(VetMonitoring, { farmId: 1 }))
+    assert.ok(vet.includes(`>${assessment.condition}</span>`), 'Vet receives the shared condition')
+    const admin = renderToStaticMarkup(React.createElement(AdminMonitoring, { farmId: 1, snapshot: payload.house_monitoring }))
+    assert.ok(admin.includes(`Current farm condition: ${assessment.condition}.`), 'Shared Admin/Super Admin monitoring component receives the same condition')
+    if (assessment.message) {
+      assert.ok(owner.includes(assessment.message), 'Owner exposes coverage, assignment and retained-status details')
+      assert.ok(vet.includes(assessment.message), 'Vet exposes the same details')
+      assert.ok(admin.includes(assessment.message), 'Admin/Super Admin exposes the same details')
+    }
+    if (fixture.inventory_status === 'unavailable') {
+      assert.equal(dashboardSummary(payload).counts.total, null)
+      assert.ok(!owner.includes('<th scope="row">House 1'))
+    }
+  })
+}
 
 test('overview displays every registered house as the inventory grows', () => {
   const rows = Array.from({ length: 50 }, (_, index) => row(index + 1, index === 40 ? 'Warning' : 'Safe'))
@@ -107,7 +147,7 @@ test('Critical and Warning remain returned severities alongside gaps; incomplete
     if (condition === 'No Readings Yet') assert.ok(html.includes('Waiting for valid current readings'))
     if (condition === 'Unavailable') assert.ok(html.includes('Current farm condition is unavailable'))
     if (condition === 'Critical' || condition === 'Warning') assert.ok(html.includes('1 poultry house needs attention.'))
-    assert.ok(html.includes(condition === 'Incomplete Data' ? '>Incomplete Monitoring</span>' : `>${condition}</span>`))
+    assert.ok(html.includes(`>${condition}</span>`))
     assert.ok(html.includes('1 house is offline.'))
     assert.ok(!html.includes('>Safe</span>'))
   }

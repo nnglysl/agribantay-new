@@ -8,13 +8,15 @@ import { DISPLAY_TIME_ZONE } from '../utils/formatDate'
 
 const DEFAULT_COLOR = '#d4d8cf' // same "no request" neutral used on the Admin Farm Map
 const requestTypeColor = (type) => serviceTypeBadgeStyle(type).color
+const BIOSECURITY_COLOR = requestTypeColor('Farm Biosecurity Request')
+const BLOOD_TEST_COLOR = requestTypeColor('Blood Test Request')
+const COMBINED_COLOR = `linear-gradient(to right, ${BIOSECURITY_COLOR} 0%, ${BIOSECURITY_COLOR} 50%, ${BLOOD_TEST_COLOR} 50%, ${BLOOD_TEST_COLOR} 100%)`
 
 /**
  * Every registered farm (from `farms`) always gets a pin — that's the
  * "show all farm locations" base layer. A farm additionally gets its
- * scheduled request's designated color (Teal for Blood Test, Indigo for
- * Vaccination) only when that request matches `activeTab`, so switching
- * tabs re-colors the map instead of always showing both at once.
+ * scheduled requests' designated colors, independent of the request-list
+ * tab. Both applicable types share one equally divided pin.
  *
  * `focusFarm` is exposed via ref so the dashboard's request list (a sibling
  * component, not a child, unlike Admin's combined FarmMap) can drive the
@@ -23,7 +25,7 @@ const requestTypeColor = (type) => serviceTypeBadgeStyle(type).color
  * a local function, since the map and the list live in separate components
  * here.
  */
-const VetScheduleMap = forwardRef(function VetScheduleMap({ farms = [], requests = [], activeTab }, ref) {
+const VetScheduleMap = forwardRef(function VetScheduleMap({ farms = [], requests = [] }, ref) {
   const mapRef = useRef(null)
   const containerRef = useRef(null)
   const markersRef = useRef([])
@@ -73,17 +75,25 @@ const VetScheduleMap = forwardRef(function VetScheduleMap({ farms = [], requests
   useEffect(() => {
     if (!mapRef.current) return
 
+    const openFarmId = markersRef.current.find(m => m.isPopupOpen())?.__farmId
     markersRef.current.forEach(m => m.remove())
     markersRef.current = []
+
+    const requestsByFarm = new Map()
+    requests.forEach(request => {
+      if (request.status !== 'Scheduled' || !['Farm Biosecurity', 'Blood Test'].includes((request.service_type || '').replace(/ Request$/, ''))) return
+      const key = String(request.farm_id)
+      if (!requestsByFarm.has(key)) requestsByFarm.set(key, [])
+      requestsByFarm.get(key).push(request)
+    })
 
     farms.forEach(farm => {
       if (farm.latitude == null || farm.longitude == null) return
 
-      const request = activeTab
-        ? requests.find(r => r.farm_id === farm.id && (r.service_type || '').replace(' Request', '') === activeTab)
-        : null
+      const farmRequests = requestsByFarm.get(String(farm.id)) || []
+      const types = [...new Set(farmRequests.map(r => r.service_type.replace(/ Request$/, '')))]
       const isSelected = selectedFarmId === farm.id
-      const color = request ? requestTypeColor(request.service_type) : DEFAULT_COLOR
+      const color = types.length === 2 ? COMBINED_COLOR : types.length ? requestTypeColor(types[0]) : DEFAULT_COLOR
       const size = isSelected ? 22 : 16
 
       const icon = L.divIcon({
@@ -99,21 +109,22 @@ const VetScheduleMap = forwardRef(function VetScheduleMap({ farms = [], requests
       })
 
       const popupLines = [`<strong>${farm.farm_name}</strong>`, farm.barangay || '']
-      if (request) {
+      farmRequests.forEach(request => {
         popupLines.push(request.service_type)
         popupLines.push(request.status || 'Scheduled')
         if (request.scheduled_at) popupLines.push(new Date(request.scheduled_at).toLocaleDateString(undefined, { timeZone: DISPLAY_TIME_ZONE }))
-      }
+      })
 
       const marker = L.marker([farm.latitude, farm.longitude], { icon })
         .addTo(mapRef.current)
-        .bindTooltip(request ? `${farm.farm_name} — ${request.service_type}` : farm.farm_name, { direction: 'top', offset: [0, -8] })
+        .bindTooltip(types.length ? `${farm.farm_name} — ${types.join(' + ')}` : farm.farm_name, { direction: 'top', offset: [0, -8] })
         .bindPopup(popupLines.filter(Boolean).join('<br/>'))
 
       marker.__farmId = farm.id
       markersRef.current.push(marker)
+      if (openFarmId === farm.id) marker.openPopup()
     })
-  }, [farms, requests, activeTab, selectedFarmId])
+  }, [farms, requests, selectedFarmId])
 
   const focusFarm = (farm) => {
     if (!mapRef.current || !farm || farm.latitude == null || farm.longitude == null) return
@@ -133,7 +144,8 @@ const VetScheduleMap = forwardRef(function VetScheduleMap({ farms = [], requests
         <div style={styles.legendTitle}>Request type</div>
         <LegendRow color={requestTypeColor('Farm Biosecurity Request')} label="Farm Biosecurity" />
         <LegendRow color={requestTypeColor('Blood Test Request')} label="Blood Test" />
-        <LegendRow color={DEFAULT_COLOR} label="No selected-type request" />
+        <LegendRow color={COMBINED_COLOR} label="Both scheduled request types" />
+        <LegendRow color={DEFAULT_COLOR} label="No applicable scheduled request" />
       </div>
     </div>
   )
@@ -144,7 +156,7 @@ export default VetScheduleMap
 function LegendRow({ color, label }) {
   return (
     <div style={styles.legendRow}>
-      <span style={{ ...styles.legendDot, backgroundColor: color }} />
+      <span style={{ ...styles.legendDot, background: color }} />
       {label}
     </div>
   )

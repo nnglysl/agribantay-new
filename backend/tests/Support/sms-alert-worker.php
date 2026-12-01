@@ -45,7 +45,33 @@ while (! is_file($barrier)) {
 }
 try {
     $farm = Farm::findOrFail($farmId);
-    app(FarmStatusService::class)->syncSmsAlerts($farm);
+    $action = $argv[5] ?? 'sms';
+    if (in_array($action, ['admin', 'super_admin'], true)) {
+        DB::statement('SET SESSION TRANSACTION READ ONLY');
+        \Illuminate\Support\Facades\Auth::setUser(\App\Models\User::where('role', $action)->firstOrFail());
+        $controller = app(\App\Http\Controllers\Admin\FarmController::class);
+        for ($poll = 0; $poll < 3; $poll++) {
+            foreach ([$controller->mapData(), $controller->index(new \Illuminate\Http\Request)] as $response) {
+                if ($response->getData(true)['data'][0]['current_status'] !== 'Critical') {
+                    throw new RuntimeException('Unexpected dashboard condition');
+                }
+            }
+        }
+    } elseif ($action === 'ingest') {
+        $request = \Illuminate\Http\Request::create('/api/sensor-readings', 'POST', [
+            'device_key' => $farm->sensors()->firstOrFail()->device_key, 'ammonia_raw' => 3500,
+            'soil_raw' => 100, 'temperature' => 30, 'humidity' => 60,
+        ]);
+        if (app(\App\Http\Controllers\SensorIngestController::class)->store($request)->getStatusCode() !== 200) {
+            throw new RuntimeException('Ingestion failed');
+        }
+    } elseif ($action === 'check') {
+        if (\Illuminate\Support\Facades\Artisan::call('sms-alerts:check') !== 0) {
+            throw new RuntimeException('Checker failed');
+        }
+    } else {
+        app(FarmStatusService::class)->syncSmsAlerts($farm);
+    }
     echo "DONE\n";
 } catch (Throwable $exception) {
     fwrite(STDERR, get_class($exception).' code '.$exception->getCode()."\n");

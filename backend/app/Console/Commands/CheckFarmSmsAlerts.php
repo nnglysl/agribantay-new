@@ -11,7 +11,7 @@ class CheckFarmSmsAlerts extends Command
 {
     protected $signature = 'sms-alerts:check';
 
-    protected $description = 'Send due farm SMS reminders and retry confirmed provider rejections';
+    protected $description = 'Reconcile current farm conditions and process due SMS reminders and retries';
 
     public function handle(FarmStatusService $statusService): int
     {
@@ -20,16 +20,23 @@ class CheckFarmSmsAlerts extends Command
             return self::SUCCESS;
         }
 
-        FarmSmsAlertState::where(fn ($query) => $query->whereNull('resolved_at')->orWhereNotNull('pending_token'))
-            ->chunkById(100, function ($states) use ($statusService) {
-                foreach ($states as $state) {
-                    $farm = Farm::find($state->farm_id);
-                    if ($farm) {
-                        $statusService->syncSmsAlerts($farm);
-                    }
+        $pending = FarmSmsAlertState::select('farm_id')
+            ->where(fn ($query) => $query->whereNull('resolved_at')->orWhereNotNull('pending_token'));
+        $failed = false;
+        Farm::where(function ($farms) use ($pending) {
+            $farms->whereIn('id', $pending)->orWhereHas('sensors', fn ($devices) => $devices
+                ->where('status', 'Active')->where('last_seen_at', '>', now()->subMinutes(config('sensors.offline_after_minutes', 3))));
+        })->select('id')->chunkById(100, function ($farms) use ($statusService, &$failed) {
+            foreach ($farms as $farm) {
+                try {
+                    $statusService->syncStatus($farm);
+                } catch (\Throwable $error) {
+                    report($error);
+                    $failed = true;
                 }
-            });
+            }
+        });
 
-        return self::SUCCESS;
+        return $failed ? self::FAILURE : self::SUCCESS;
     }
 }

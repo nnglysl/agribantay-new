@@ -22,7 +22,7 @@ test('offline readings do not produce a current Safe or Critical assessment', ()
 
 test('primary completeness stays separate from valid severity with partial device coverage', () => {
   const devices = [online, { ...online, id: 2, connectivity: 'Offline', ammonia_status: 'Critical' }]
-  assert.equal(monitoringCondition({ display_status: 'Safe' }, devices), 'Incomplete Data')
+  assert.equal(monitoringCondition({ display_status: 'Safe' }, devices), 'Safe')
   assert.equal(monitoringCondition({}, [{ ...online, ammonia_status:'Critical' }]), 'Critical')
   assert.equal(monitoringCondition({ monitoring_assessment:{condition:'Warning'} }, [online]), 'Warning')
 })
@@ -35,5 +35,5 @@ test('valid zero measurements are preserved and malformed values do not become z
 
 test('environmental values alone cannot manufacture a current primary condition', () => {
   const contextOnly = { ...online, ammonia: null, moisture: '', temperature: 28, humidity: 60 }
-  assert.equal(monitoringCondition({ display_status: 'Safe' }, [contextOnly]), 'No Readings Yet')
+  assert.equal(monitoringCondition({ display_status: 'Safe' }, [contextOnly]), 'Incomplete Data')
 })

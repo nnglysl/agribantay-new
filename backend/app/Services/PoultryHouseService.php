@@ -59,6 +59,14 @@ class PoultryHouseService
             ? 'verified' : 'unverified';
     }
 
+    /** Read-only inventory context for an already authorized farm. */
+    public function monitoringInventory(Farm $farm, ?bool $foundationAvailable = null): array
+    {
+        $available = $foundationAvailable ?? $this->installed();
+
+        return ['available' => $available, 'inventory_status' => $available ? $this->inventoryStatus($farm) : 'unavailable'];
+    }
+
     private function requireVerified(Farm $farm): void
     {
         abort_unless(in_array($this->inventoryStatus($farm), ['verified', 'dummy_approved'], true), 409,

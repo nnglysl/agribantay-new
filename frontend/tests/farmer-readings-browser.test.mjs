@@ -6,7 +6,7 @@ import { tmpdir } from 'node:os'
 import path from 'node:path'
 import { createServer } from 'vite'
 
-test('Farmer readings tabs, filters, pagination and isolation', async () => {
+for (const currentOnly of [true, false]) test(currentOnly ? 'Owner Current Readings auto-update' : 'Farmer readings tabs, filters, pagination and isolation', async () => {
   const cacheDir = await mkdtemp(path.join(tmpdir(), 'agribantay-farmer-readings-vite-'))
   const server = await createServer({ cacheDir, optimizeDeps: { entries: ['tests/farmer-readings-browser.html'], include: ['react', 'react-dom/client', 'axios'] },
   server: { host: '127.0.0.1', port: 0, hmr: false } })
@@ -50,21 +50,21 @@ test('Farmer readings tabs, filters, pagination and isolation', async () => {
       return result.result.value
     }
     await send('Fetch.enable', { patterns: [{ urlPattern: 'https://*' }] })
-    await send('Page.navigate', { url: `http://127.0.0.1:${server.httpServer.address().port}/tests/farmer-readings-browser.html` })
+    await send('Page.navigate', { url: `http://127.0.0.1:${server.httpServer.address().port}/tests/farmer-readings-browser.html${currentOnly ? '?current-only' : ''}` })
     let result
-    for (let attempt = 0; attempt < 350; attempt++) {
+    for (let attempt = 0; attempt < (currentOnly ? 900 : 350); attempt++) {
       result = await evaluate('window.farmerReadingsResults')
       if (result) break
       await new Promise(resolve => setTimeout(resolve, 100))
     }
     assert.ok(result, 'Browser fixture must finish')
     assert.equal(result.error, undefined, JSON.stringify(result, null, 2))
-    assert.equal(result.passed.length, 7)
+    assert.equal(result.passed.length, currentOnly ? 1 : 7)
     result.passed.forEach(scenario => console.log('PASS:', scenario))
     const directory = await mkdtemp(path.join(tmpdir(), 'agribantay-farmer-readings-previews-'))
-    for (const width of [1440, 1024, 768, 390, 320]) {
+    for (const width of (currentOnly ? [1440] : [1440, 1024, 768, 390, 320])) {
       await send('Emulation.setDeviceMetricsOverride', { width, height: 900, deviceScaleFactor: 1, mobile: width < 720 })
-      for (const view of ['current', 'history', 'offline']) {
+      for (const view of (currentOnly ? ['current'] : ['current', 'history', 'offline'])) {
         await evaluate('window.farmerReadingsPreview(' + JSON.stringify(view) + ')')
         const geometry = await evaluate(`(() => {
           const panel = document.querySelector('.fr-panel:not([hidden])'), rect = panel.getBoundingClientRect();
@@ -74,7 +74,7 @@ test('Farmer readings tabs, filters, pagination and isolation', async () => {
             controls, footerWidth: footer?.scrollWidth, footerClient: footer?.clientWidth, tableScrollable: scroll.scrollWidth > scroll.clientWidth };
         })()`)
         assert.ok(geometry.left >= 0 && geometry.right <= width + 1 && geometry.bodyWidth <= width + 1, view + ' fits ' + width + 'px: ' + JSON.stringify(geometry))
-        assert.equal(geometry.count, view === 'offline' ? 1 : 10)
+        assert.equal(geometry.count, currentOnly ? 2 : view === 'offline' ? 1 : 10)
         assert.ok(geometry.controls.every(rect => rect.left >= 0 && rect.right <= width + 1), 'Filters and pagination stay within ' + width + 'px')
         if (geometry.footerWidth) assert.ok(geometry.footerWidth <= geometry.footerClient + 1, 'Pagination never overflows at ' + width + 'px')
         if (width <= 768) assert.ok(geometry.tableScrollable, 'The readings table scrolls inside its card on small screens')

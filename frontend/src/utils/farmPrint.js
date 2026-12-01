@@ -87,7 +87,6 @@ export async function loadFarmPrintData(farmId, selection, { signal, onProgress 
       more = batch.has_more
       received += batch.items.length
       onProgress({ received, total })
-      await new Promise(resolve => setTimeout(resolve, 0))
     }
     if (rows.length !== stream.total) throw Error('Records changed or retrieval was incomplete. Generate a new preview; nothing was printed.')
     records[section] = rows

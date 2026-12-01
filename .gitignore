@@ -59,6 +59,24 @@ frontend-files/
 # Local deployment helpers and audit notes
 /deploy/
 
+# Local historical reports and generated evidence archive
+/project-archive/
+
+# Local packaging copies, generated checks, and temporary review documents
+/frontend/.package-stage-*/
+/frontend/.vite/
+/frontend/test-results/
+/frontend/playwright-report/
+/frontend/coverage/
+/backend/coverage/
+/docs/defense/
+/docs/*review-*/
+/tmp/
+*.tmp
+*.temp
+*.orig
+*.rej
+
 # Database backups and local database files
 *.sql
 *.sqlite

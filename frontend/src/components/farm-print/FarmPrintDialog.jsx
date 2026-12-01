@@ -40,7 +40,7 @@ function Preview({ report, frameRef, onReady, onError }) {
 export default function FarmPrintDialog({ farmId, onClose }) {
   const [options, setOptions] = useState(null)
   const [dateMode, setDateMode] = useState('all'), [from, setFrom] = useState(''), [to, setTo] = useState('')
-  const [error, setError] = useState(''), [busy, setBusy] = useState(false), [progress, setProgress] = useState(null)
+  const [error, setError] = useState(''), [busy, setBusy] = useState(false)
   const [report, setReport] = useState(null), [ready, setReady] = useState(false)
   const request = useRef(null), revision = useRef(0), frame = useRef(null), dialog = useRef(null)
   useEffect(() => {
@@ -68,7 +68,7 @@ export default function FarmPrintDialog({ farmId, onClose }) {
   }, [onClose])
   const sections = options ? availablePrintSections(options) : []
   const unavailable = options?.sections.filter(section => !sections.includes(section.key)) || []
-  const changeRange = update => { request.current?.abort(); revision.current++; setBusy(false); setReport(null); setReady(false); setError(''); setProgress(null); update() }
+  const changeRange = update => { request.current?.abort(); revision.current++; setBusy(false); setReport(null); setReady(false); setError(''); update() }
   async function preview() {
     const range = printRange(dateMode, from, to)
     if (range.error || !sections.length) { setError(range.error || 'No farm record sections are currently available.'); return }
@@ -77,7 +77,7 @@ export default function FarmPrintDialog({ farmId, onClose }) {
     const version = ++revision.current
     setBusy(true); setError(''); setReport(null); setReady(false)
     try {
-      const data = await loadFarmPrintData(farmId, { sections, dateMode, from, to }, { signal: controller.signal, onProgress: value => { if (version === revision.current) setProgress(value) } })
+      const data = await loadFarmPrintData(farmId, { sections, dateMode, from, to }, { signal: controller.signal })
       if (version === revision.current && !controller.signal.aborted) setReport({ ...data, generated_role: getUser().role })
     } catch (failure) {
       if (version === revision.current && !controller.signal.aborted) {
@@ -103,7 +103,7 @@ export default function FarmPrintDialog({ farmId, onClose }) {
       </fieldset></div>
       {report && unavailable.length > 0 && <p className="fp-warning" role="status">Not included: {unavailable.map(section => section.label).join(', ')}. These records are currently unavailable.</p>}
       <div className="fp-dialog-actions"><button type="button" disabled={busy || !sections.length} onClick={preview}>{busy ? 'Loading Records…' : 'Preview'}</button><button type="button" className="fp-primary" disabled={!report || !ready || busy} onClick={print}>Print</button><button type="button" onClick={onClose}>Cancel</button></div>
-      {busy && <p role="status">Preparing complete farm records{progress ? `: ${progress.received.toLocaleString()} of ${progress.total.toLocaleString()} rows loaded` : '…'}. Cancel to stop retrieval.</p>}
+      {(busy || (report && !ready && !error)) && <p role="status"><progress aria-hidden="true" /> Preparing farm records...</p>}
       {report && <><h3 className="fp-preview-title">Preview</h3><Preview report={report} frameRef={frame} onReady={setReady} onError={setError} /></>}
     </>}{!options && error && <button type="button" onClick={onClose}>Cancel</button>}
   </div></div>, document.body)

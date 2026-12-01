@@ -44,7 +44,6 @@ function StatusPill({ device }) {
 
 export default function Devices() {
   const [devices, setDevices] = useState([])
-  const [farms, setFarms] = useState([])
   const [loading, setLoading] = useState(true)
   const [search, setSearch] = useState('')
   const [showRegister, setShowRegister] = useState(false)
@@ -79,15 +78,8 @@ export default function Devices() {
   // because the Admin is usually mid-task when a poll lands.
   const load = async ({ quiet = false } = {}) => {
     try {
-      const [d, f] = await Promise.all([
-        api.get('/admin/sensors'),
-        api.get('/admin/farms'),
-      ])
-      setDevices(d.data.data || [])
-      // The farms endpoint is paginated in some roles and a plain array in
-      // others; accept either shape rather than guessing.
-      const rows = f.data?.data?.data ?? f.data?.data ?? []
-      setFarms(Array.isArray(rows) ? rows : [])
+      const response = await api.get('/admin/sensors')
+      setDevices(response.data.data || [])
     } catch {
       if (!quiet) setBanner({ tone: 'error', text: 'Could not load devices. Refresh to try again.' })
     } finally {
@@ -405,7 +397,6 @@ export default function Devices() {
       {assigning && (
         <DeviceAssignmentDialog
           device={assigning}
-          farms={farms}
           onClose={() => { setAssigning(null); load({ quiet: true }) }}
           onSuccess={() => { setAssigning(null); refreshFarmViews(); load({ quiet: true }) }}
         />

@@ -60,7 +60,7 @@ function ReadingTable({ rows, history = false }) {
           {history && <td className="fr-timestamp">{summary ? row.bucket : (timestamp ? formatDateTime(timestamp) : 'Not recorded')}</td>}
           <PlacementCell row={row} history={history} />
           <ReadingCells reading={reading} />
-          <td><ConditionBadge condition={condition} /></td>{summary && <td>{row.reading_count.toLocaleString()}</td>}
+          <td><ConditionBadge condition={condition} />{reading?.primary_assessment?.incomplete_data && condition !== 'Incomplete Data' && <small>Incomplete Data</small>}</td>{summary && <td>{row.reading_count.toLocaleString()}</td>}
           {!history && <td className="fr-timestamp">{timestamp ? <>{!reading && <small>Last recorded</small>}{formatDateTime(timestamp)}</> : 'No readings yet'}</td>}
         </tr>
       })}</tbody>
@@ -119,6 +119,9 @@ export default function FarmerReadingsPanel({ farmId }) {
   const [history, setHistory] = useState({ page: 1, size: 10, draft: EMPTY_FILTERS, filters: EMPTY_FILTERS })
   const monitoring = useCachedFetch(`/farms/${farmId}/house-monitoring`, {}, { pollMs: BACKGROUND_POLL_MS })
   const data = String(monitoring.data?.farm_id) === String(farmId) ? monitoring.data : null
+  const assessment = data?.display_assessment
+  const coverage = assessment?.coverage_description?.replace(/^(\d+) of (\d+) active houses monitored\.$/, 'Monitoring coverage: $1 of $2 houses.')
+  const note = assessment?.message?.replace(/\b\d+ active house\(s\) not monitored\.\s*/g, '').trim()
   const rows = data?.rows || []
   const currentRows = rows.filter(row => row.poultry_house_id != null)
   const filtered = currentRows.filter(row => {
@@ -143,7 +146,14 @@ export default function FarmerReadingsPanel({ farmId }) {
       {['Current Readings', 'Reading History'].map((label, index) => <button key={label} id={`${id}-tab-${index}`} type="button" role="tab" aria-selected={tab === index} aria-controls={`${id}-panel-${index}`} tabIndex={tab === index ? 0 : -1} onKeyDown={event => tabKey(event, index)} onClick={() => selectTab(index)}>{label}</button>)}
     </ScrollableTabs>
     <section className="fr-panel" id={`${id}-panel-0`} role="tabpanel" aria-labelledby={`${id}-tab-0`} hidden={tab !== 0}>
-      <div className="fr-panel-heading"><div><h2>Current Readings</h2><p>Latest valid monitoring data from your farm’s devices.</p></div>{!error && data && <div className="fr-current-status"><ConditionBadge condition={data.farm_assessment?.condition} /><button type="button" onClick={monitoring.refetch} aria-label="Refresh current readings">Refresh</button></div>}</div>
+      <div className="fr-panel-heading">
+        <div><h2>Current Readings</h2><p>Latest valid monitoring data from your farm’s devices.</p>
+          {!error && coverage && <p>{coverage}</p>}
+          {!error && assessment?.incomplete_data && assessment.condition !== 'Incomplete Data' && <small>Incomplete Data</small>}
+          {!error && note && <p>{note}</p>}
+        </div>
+        {!error && data && <div className="fr-current-status"><ConditionBadge condition={assessment?.condition || data.farm_assessment?.condition} /></div>}
+      </div>
       {error ? <div className="fr-message" role="alert"><p>{error}</p><button type="button" onClick={monitoring.refetch}>Retry current readings</button></div>
         : !data ? <p className="fr-message" role="status">Loading current readings…</p>
         : <>

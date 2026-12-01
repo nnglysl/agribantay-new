@@ -57,7 +57,7 @@ class FarmPrintService
             if (in_array('compliance', $input['sections'], true)) $snapshots['compliance'] = app(MaintenanceStatusService::class)->getStatus($farm);
             if (in_array('monitoring', $input['sections'], true)) {
                 $snapshots['monitoring'] = $this->monitoring($farm);
-                $snapshots['monitoring_assessment'] = app(MonitoringAssessmentService::class)->farm($farm);
+                $snapshots['monitoring_assessment'] = app(MonitoringAssessmentService::class)->displayFarm($farm);
             }
             if (in_array('assignments', $input['sections'], true)) {
                 $snapshots['assignments'] = collect(app(MonitoringDeploymentService::class)->forFarm($farm->id))
@@ -71,7 +71,8 @@ class FarmPrintService
                 ->selectRaw('MAX(id) AS id')->groupBy('category')->pluck('id')->all();
             foreach (array_intersect(self::STREAMS, $input['sections']) as $section) {
                 $query = $this->query($section, $context);
-                $context['streams'][$section] = ['total' => (clone $query)->count(), 'max_id' => (int) ((clone $query)->max('id') ?? 0)];
+                $bounds = $query->toBase()->selectRaw('COUNT(*) AS row_count, MAX(id) AS max_id')->first();
+                $context['streams'][$section] = ['total' => (int) $bounds->row_count, 'max_id' => (int) $bounds->max_id];
             }
             $total = array_sum(array_column($context['streams'], 'total')) + count($snapshots['assignments'] ?? []);
             if ($total > config('farm_print.max_preview_rows')) throw ValidationException::withMessages([

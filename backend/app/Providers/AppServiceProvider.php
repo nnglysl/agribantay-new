@@ -2,9 +2,12 @@
 
 namespace App\Providers;
 
+use App\Console\BlockedGenericMigrateCommand;
 use App\Models\FarmControlDocument;
 use App\Policies\FarmControlDocumentPolicy;
 use Illuminate\Cache\RateLimiting\Limit;
+use Illuminate\Contracts\Events\Dispatcher;
+use Illuminate\Database\Console\Migrations\MigrateCommand;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Gate;
 use Illuminate\Support\Facades\RateLimiter;
@@ -18,7 +21,9 @@ class AppServiceProvider extends ServiceProvider
      */
     public function register(): void
     {
-        //
+        $this->app->extend(MigrateCommand::class, function (MigrateCommand $command, $app): BlockedGenericMigrateCommand {
+            return new BlockedGenericMigrateCommand($app['migrator'], $app[Dispatcher::class]);
+        });
     }
 
     /**

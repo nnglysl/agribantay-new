@@ -106,7 +106,7 @@ class ServiceRequestController extends Controller
 
     private function notifyRequester(ServiceRequest $sr, string $title, string $message): void
     {
-        // Super Admin gets the same update for system-wide oversight.
+        // The central recipient policy suppresses routine oversight copies.
         SuperAdminNotifier::notify($title, preg_replace('/^Your /', 'The ', $message), 'Request Update', '/superadmin/service-requests');
 
         if (!$sr->requested_by) {
@@ -384,6 +384,12 @@ class ServiceRequestController extends Controller
             'type'    => 'Service',
         ]);
 
+        if ($sr->requestedBy?->role === 'farm_owner') {
+            $this->notifyRequester($sr, 'Service Request Rescheduled',
+                "Your {$sr->service_type} for \"{$sr->farm->farm_name}\" has been rescheduled to "
+                .LocalTime::longDate($sr->scheduled_at).'. Reason: '.$sr->reschedule_reason);
+        }
+
         return response()->json(['success' => true, 'message' => 'Request rescheduled.']);
     }
 
@@ -396,7 +402,15 @@ class ServiceRequestController extends Controller
             if ($blocked = $this->guardOwnership($sr)) return $blocked;
         }
 
+        $alreadyCancelled = $sr->status === 'Cancelled';
         $sr->update(['status' => 'Cancelled']);
+
+        if (! $alreadyCancelled && $sr->requestedBy?->role === 'farm_owner') {
+            $reason = trim((string) $sr->decline_reason);
+            $this->notifyRequester($sr, 'Service Request Cancelled',
+                "Your {$sr->service_type} for \"{$sr->farm->farm_name}\" has been cancelled."
+                .($reason !== '' ? ' Reason: '.$reason : ''));
+        }
 
         return response()->json(['success' => true, 'message' => 'Request cancelled.']);
     }

@@ -5,13 +5,12 @@ namespace App\Services;
 use App\Models\ActivityLog;
 use App\Models\AlertHistory;
 use App\Models\Farm;
-use App\Models\Inspection;
 use App\Models\Notification;
 use App\Models\Sensor;
 use App\Models\SensorReading;
-use App\Models\ServiceRequest;
 use App\Models\User;
 use Carbon\Carbon;
+use Illuminate\Support\Facades\DB;
 
 class FarmStatusService
 {
@@ -22,13 +21,26 @@ class FarmStatusService
      */
     public function syncStatus(Farm $farm): void
     {
-        $newStatus = $this->farmStatus($farm);
+        DB::transaction(function () use ($farm) {
+            $locked = Farm::whereKey($farm->id)->lockForUpdate()->first();
+            if ($locked) {
+                $this->syncLocked($locked);
+            }
+        }, 3);
+    }
+
+    private function syncLocked(Farm $farm): void
+    {
+        $assessment = app(MonitoringAssessmentService::class)->farm($farm);
+        $newStatus = $this->statusFromAssessment($assessment);
 
         if ($newStatus === null) {
             return;
         }
 
-        $this->syncSmsAlerts($farm);
+        // The farm remains locked throughout this transaction. Reuse its
+        // assessment while the SMS service retains its own delivery guards.
+        app(FarmSmsAlertService::class)->sync($farm, fn (Farm $locked) => $newStatus);
 
         if ($newStatus === $farm->current_status) {
             return; // no change — preserve the existing in-app behavior
@@ -58,7 +70,6 @@ class FarmStatusService
 
         if ($newStatus === 'Critical') {
             $this->notifyAdminsOfCritical($farm);
-            $this->notifyVetsOfCritical($farm);
         }
     }
 
@@ -97,48 +108,6 @@ class FarmStatusService
     }
 
     /**
-     * Only vets already involved with this specific farm — an accepted
-     * (Pending/Scheduled) service request or a Scheduled inspection — get
-     * notified of a Critical reading there. A system-wide broadcast to
-     * every vet for every farm's alert would bury the ones actually
-     * relevant to a vet's own assigned patients.
-     */
-    private function notifyVetsOfCritical(Farm $farm): void
-    {
-        $vetIds = ServiceRequest::where('farm_id', $farm->id)
-            ->whereIn('status', ['Pending', 'Scheduled'])
-            ->whereNotNull('accepted_by')
-            ->pluck('accepted_by')
-            ->merge(
-                Inspection::where('farm_id', $farm->id)
-                    ->where('status', 'Scheduled')
-                    ->whereNotNull('assigned_to')
-                    ->pluck('assigned_to')
-            )
-            ->unique();
-
-        if ($vetIds->isEmpty()) {
-            return;
-        }
-
-        $vets = User::whereIn('id', $vetIds)
-            ->where('role', 'vet')
-            ->where('status', 'active')
-            ->get();
-
-        foreach ($vets as $vet) {
-            Notification::create([
-                'user_id' => $vet->id,
-                'title' => 'Critical Farm Alert',
-                'message' => "\"{$farm->farm_name}\" has a Critical ammonia level that may require veterinary attention.",
-                'type' => 'Sensor Alert',
-                'link' => "/vet/farms/{$farm->id}",
-                'is_read' => false,
-            ]);
-        }
-    }
-
-    /**
      * True when the farm has at least one Sensor row currently marked
      * Active — i.e. a device is actually registered and turned on for
      * this farm right now (a device that was registered then deactivated
@@ -164,7 +133,7 @@ class FarmStatusService
      */
     public function displayStatus(Farm $farm): string
     {
-        return app(MonitoringAssessmentService::class)->farm($farm)['condition'];
+        return app(MonitoringAssessmentService::class)->displayFarm($farm)['condition'];
     }
 
     /**
@@ -246,8 +215,12 @@ class FarmStatusService
     {
         // Incomplete normal readings cannot prove recovery. Abnormal valid
         // primary measurements still retain their existing alert severity.
-        $assessment = app(MonitoringAssessmentService::class)->farm($farm);
-        if ($assessment['severity'] === 'Safe' && $assessment['incomplete_data']) {
+        return $this->statusFromAssessment(app(MonitoringAssessmentService::class)->farm($farm));
+    }
+
+    private function statusFromAssessment(array $assessment): ?string
+    {
+        if ($assessment['severity'] === 'Safe' && ! $assessment['all_devices_complete']) {
             return null;
         }
 
@@ -277,7 +250,7 @@ class FarmStatusService
 
         // In-app behavior remains tied to the original status transitions.
         // SMS delivery has its own episode and reminder clock.
-        if ($farm->user_id) {
+        if ($farm->user_id && $farm->user?->role !== 'vet') {
             $title = match ($status) {
                 'Critical' => 'Critical Farm Alert',
                 'Warning' => 'Farm Condition Warning',
