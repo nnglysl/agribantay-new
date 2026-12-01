@@ -3,18 +3,21 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Database\Seeders\Support\DemoSeederGuard;
+use Database\Seeders\Support\DemoFixtureData;
 use App\Models\Inspection;
 
 class InspectionSeeder extends Seeder
 {
     public function run(): void
     {
+        DemoSeederGuard::assertActive();
         $inspections = [
-            // Upcoming / scheduled inspections
+
             [
                 'inspection_number' => 'INS-1001',
-                'farm_id'           => 2, // Dela Cruz Layer Farm — critical ammonia, ties into the alert
-                'assigned_to'       => 1, // LGU Administrator
+                'farm_id'           => 2,
+                'assigned_to'       => 1,
                 'inspection_type'   => 'Follow-up',
                 'notes'             => 'Follow-up inspection triggered by critical ammonia reading.',
                 'findings'          => null,
@@ -24,7 +27,7 @@ class InspectionSeeder extends Seeder
             ],
             [
                 'inspection_number' => 'INS-1002',
-                'farm_id'           => 3, // Bautista Poultry Farm
+                'farm_id'           => 3,
                 'assigned_to'       => 1,
                 'inspection_type'   => 'General Inspection',
                 'notes'             => 'Routine quarterly inspection.',
@@ -35,7 +38,7 @@ class InspectionSeeder extends Seeder
             ],
             [
                 'inspection_number' => 'INS-1003',
-                'farm_id'           => 1, // Santos Poultry Farm
+                'farm_id'           => 1,
                 'assigned_to'       => 1,
                 'inspection_type'   => 'General Inspection',
                 'notes'             => 'First inspection since registration.',
@@ -45,7 +48,7 @@ class InspectionSeeder extends Seeder
                 'completed_at'      => null,
             ],
 
-            // Completed inspections (recent history for Reports trend chart)
+
             [
                 'inspection_number' => 'INS-0996',
                 'farm_id'           => 1,
@@ -91,7 +94,7 @@ class InspectionSeeder extends Seeder
                 'completed_at'      => now()->subDays(45)->setTime(13, 40),
             ],
 
-            // Cancelled inspection (for History tab variety)
+
             [
                 'inspection_number' => 'INS-0992',
                 'farm_id'           => 3,
@@ -106,6 +109,8 @@ class InspectionSeeder extends Seeder
         ];
 
         foreach ($inspections as $inspection) {
+            $inspection['farm_id'] = DemoFixtureData::farm($inspection['farm_id'])->id;
+            $inspection['assigned_to'] = DemoFixtureData::user('admin')->id;
             Inspection::create($inspection);
         }
     }

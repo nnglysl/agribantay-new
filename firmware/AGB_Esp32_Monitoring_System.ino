@@ -50,7 +50,7 @@ bool sendAT(
 )
 {
   Serial.println();
-  Serial.println(">> " + command);
+  Serial.println("Sending AT command (contents suppressed).");
 
   modem.println(command);
 
@@ -63,7 +63,7 @@ bool sendAT(
     {
       char c = modem.read();
 
-      Serial.write(c);
+      // Raw modem bytes are deliberately excluded from the debug console.
       response += c;
 
       if (response.indexOf(expected) >= 0)
@@ -94,7 +94,7 @@ String readModemResponse(unsigned long timeout)
     {
       char c = modem.read();
 
-      Serial.write(c);
+      // Raw modem bytes are deliberately excluded from the debug console.
       response += c;
     }
 
@@ -144,7 +144,7 @@ bool initializeHTTP()
 
   while (modem.available())
   {
-    Serial.write(modem.read());
+    modem.read(); // Drain without logging server bodies or echoed credentials.
   }
 
   // Start HTTP
@@ -209,7 +209,7 @@ bool sendJSON(String json)
     ",10000";
 
   Serial.println();
-  Serial.println(">> " + dataCommand);
+  Serial.println("Requesting HTTP data upload.");
 
   modem.println(dataCommand);
 
@@ -224,7 +224,7 @@ bool sendJSON(String json)
     {
       char c = modem.read();
 
-      Serial.write(c);
+      // Raw modem bytes are deliberately excluded from the debug console.
       response += c;
     }
 
@@ -262,7 +262,7 @@ bool sendJSON(String json)
 
   while (modem.available())
   {
-    Serial.write(modem.read());
+    modem.read(); // Drain without logging server bodies or echoed credentials.
   }
 
   return true;
@@ -292,7 +292,7 @@ bool performPOST()
     {
       char c = modem.read();
 
-      Serial.write(c);
+      // Raw modem bytes are deliberately excluded from the debug console.
       response += c;
     }
 
@@ -322,7 +322,7 @@ bool performPOST()
 
     while (modem.available())
     {
-      Serial.write(modem.read());
+      modem.read(); // Drain without logging server bodies or echoed credentials.
     }
 
     return true;
@@ -344,7 +344,7 @@ bool performPOST()
 
     while (modem.available())
     {
-      Serial.write(modem.read());
+      modem.read(); // Drain without logging server bodies or echoed credentials.
     }
 
     return true;
@@ -353,8 +353,8 @@ bool performPOST()
   Serial.println();
   Serial.println("HTTP POST FAILED.");
 
-  Serial.println("Response:");
-  Serial.println(response);
+  Serial.println("Modem response suppressed; check network and HTTP status.");
+
 
   return false;
 }
@@ -412,8 +412,8 @@ bool sendSensorReading(
   );
 
   Serial.println();
-  Serial.println("JSON:");
-  Serial.println(json);
+  Serial.println("Credential-bearing payload omitted from debug console.");
+
 
   // Retry transmission
   for (
@@ -469,7 +469,7 @@ bool sendSensorReading(
 
       while (modem.available())
       {
-        Serial.write(modem.read());
+        modem.read(); // Drain without logging server bodies or echoed credentials.
       }
 
       return true;
@@ -546,15 +546,9 @@ void setup()
 
   Serial.println();
 
-  Serial.println(
-    "Device Key: " +
-    String(DEVICE_KEY)
-  );
+  Serial.println("Device credentials configured (value hidden).");
 
-  Serial.println(
-    "API: " +
-    String(API_URL)
-  );
+  Serial.println("API endpoint configured.");
 
   // -------------------------------
   // MODEM CHECK

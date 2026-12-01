@@ -1,0 +1,25 @@
+# Firmware security and deferred HTTPS assessment
+
+## Source-only credential logging remediation
+
+AGB_Esp32_Monitoring_System.ino no longer prints the device key, complete JSON, arbitrary AT command contents, raw modem UART bytes, or raw server response bodies. Raw UART echoes and server error bodies can contain credential-bearing data even if the explicit key log is removed. Bytes are still consumed and responses still parsed exactly as before. Console logs retain sensor values, payload length, retry progress, network state, HTTP 200/201 success messages and failure/timeout diagnostics.
+
+The device-key placeholder, actual device credentials, JSON field names/values, HTTP endpoint, sensor pins, ADC settings, calculations, timing constants, thresholds, retries and modem commands are unchanged. The source test pins the non-logging code to the pre-remediation version, treating removed Serial.write(modem.read()) calls as retained modem.read() drains. No real credentials are embedded in the test.
+
+Run node --test firmware/tests/credential-logging.test.mjs from the repository root. These are static source regression checks. Arduino CLI/ESP32 toolchain is unavailable in this environment, so firmware compilation and on-device serial behavior have not been verified. Existing physical devices continue running their current firmware; logging remediation does not reach them until a separately approved reflash. Keep serial access and past serial captures private. Removing logs does not encrypt the existing HTTP transport.
+
+## Compatibility assessment only: no HTTPS activation
+
+The [SIMCom A7670 family documentation](https://en.simcom.com/product/A7670X.html) provides SSL and HTTP(S) material. This establishes family-level capability, not verified compatibility of the installed A7670C firmware revision. The present sketch delegates HTTP to the modem through AT commands. [ESP-TLS supports certificate validation](https://docs.espressif.com/projects/esp-idf/en/stable/esp32/api-reference/protocols/esp_tls.html), but enabling an ESP32 TLS library alone would not secure this modem-managed HTTP connection.
+
+The [SIMCom A76XX AT command manual V1.09](https://files.waveshare.com/wiki/A7670E-Cat-1-GNSS-HAT/A76XX_Series_AT_Command_Manual_V1.09.pdf), sections 16.2.3 and 19.2.1, describes HTTP SSL-context selection and certificate settings. A prospective modem TLS configuration needs TLS 1.2, server authentication, an appropriate CA certificate, valid modem time, SNI, and selection of that context by HTTP. The manual maps sslversion=3 to TLS 1.2, authmode=1 to server verification, ignorelocaltime=0 to certificate time checking, and enableSNI=1 to SNI. Defaults can omit verification or time checks. SNI alone does not establish hostname verification; that must be demonstrated on the exact revision.
+
+No TLS configuration, certificates, new endpoint, backend route, or database change is included here. Reliable verified HTTPS remains unconfirmed until an isolated bench test passes. Certificate-chain support, RSA/ECDSA algorithms, shared-host SNI, modem storage limits, firmware variation, clock recovery, carrier DNS/APN behavior and handshake latency/power are compatibility concerns.
+
+## Proposed isolated bench procedure, requiring separate approval
+
+1. Use a spare ESP32/A7670C and a test SIM, synthetic credentials and a separate staging API/database. Do not disconnect, reconfigure or interrogate the monitoring devices during this review. Capture only model/firmware revision (ATI/CGMR), supported SSL options, and sanitized status output; exclude SIM identifiers and keys.
+2. Verify that revision's manual and command support. Load the approved public CA certificate onto the spare modem, establish trustworthy time after cold boot, enable server authentication and SNI, bind HTTP to the configured TLS context, then test a staging HTTPS hostname. Hostname validation must be documented and proven; if absent, stop and evaluate a different supported transport/firmware in a separate change.
+3. Confirm a valid chain and matching hostname succeed. Untrusted issuer, expired/not-yet-valid certificates, wrong hostname with an otherwise trusted chain, missing intermediate, invalid clock and TLS negotiation failure must fail closed without sending an authenticated application payload to an unverified peer. Reject redirects to HTTP or another hostname and prohibit insecure fallback. Do not disable certificate/time checks to make a test pass.
+4. Verify cold boots, power loss, reconnects, slow/weak signal, DNS failure, repeated TLS handshakes, server renewal and CA rollover. Measure latency, memory, power and retry effects over at least a representative 24-hour soak. Stage the same JSON and validate readings/response handling without affecting real farms, thresholds, calibration, pins or cadence.
+5. Compare sanitized console logs and staging records, then review a separate rollout/rollback proposal. Any modem firmware upgrade, HTTPS endpoint activation, server change or production-device reflash requires explicit approval. Do not rotate existing device keys or change physical labels based on this assessment.

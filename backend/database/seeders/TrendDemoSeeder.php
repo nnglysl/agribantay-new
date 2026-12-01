@@ -3,6 +3,8 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Database\Seeders\Support\DemoSeederGuard;
+use Database\Seeders\Support\DemoFixtureData;
 use App\Models\SensorReading;
 use App\Models\Sensor;
 use App\Services\MoistureThresholdService;
@@ -28,10 +30,11 @@ class TrendDemoSeeder extends Seeder
 
     public function run(): void
     {
-        $this->seedFarm(1, 'rising');
-        $this->seedFarm(2, 'stable');
-        $this->seedFarm(3, 'falling');
-        $this->seedFarm(4, 'noisy');
+        DemoSeederGuard::assertActive();
+        $this->seedFarm(DemoFixtureData::farm(1)->id, 'rising');
+        $this->seedFarm(DemoFixtureData::farm(2)->id, 'stable');
+        $this->seedFarm(DemoFixtureData::farm(3)->id, 'falling');
+        $this->seedFarm(DemoFixtureData::farm(4)->id, 'noisy');
     }
 
     private function seedFarm(int $farmId, string $pattern): void

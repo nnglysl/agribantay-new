@@ -3,6 +3,8 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Database\Seeders\Support\DemoSeederGuard;
+use Database\Seeders\Support\DemoFixtureData;
 use App\Models\SensorReading;
 use App\Models\AlertHistory;
 use App\Services\AlertHistoryService;
@@ -16,20 +18,21 @@ use App\Services\AlertHistoryService;
  * so the resulting incidents are realistic: correct open/escalate/close
  * behavior, with actual historical dates instead of "just now."
  *
- * Safe to re-run — clears any previously backfilled rows for these farm
- * IDs first, then replays from scratch, rather than appending duplicates.
+ * Only runs once inside a fresh guarded demo session; existing alerts are never deleted.
  */
 class AlertHistoryBackfillSeeder extends Seeder
 {
-    private const DEMO_FARM_IDS = [1, 2, 3, 4];
-
     public function run(): void
     {
-        AlertHistory::whereIn('farm_id', self::DEMO_FARM_IDS)->delete();
+        DemoSeederGuard::assertActive();
+        $farmIds = array_map(fn (int $number) => DemoFixtureData::farm($number)->id, range(1, 4));
+        if (AlertHistory::whereIn('farm_id', $farmIds)->exists()) {
+            throw new \RuntimeException('Demo alert backfill refuses to replace existing alerts.');
+        }
 
         $service = app(AlertHistoryService::class);
 
-        foreach (self::DEMO_FARM_IDS as $farmId) {
+        foreach ($farmIds as $farmId) {
             $readings = SensorReading::where('farm_id', $farmId)
                 ->orderBy('created_at', 'asc') // oldest first — order matters for open/close logic
                 ->get();

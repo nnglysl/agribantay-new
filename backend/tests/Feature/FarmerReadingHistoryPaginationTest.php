@@ -115,7 +115,7 @@ class FarmerReadingHistoryPaginationTest extends TestCase
             ->filter(fn ($reading) => app(MonitoringAssessmentService::class)->reading($reading)['condition'] === 'Safe')->count();
         $response->assertJsonPath('data.total', $expected);
         foreach ($response->json('data.items') as $item) {
-            $this->assertNull($item['poultry_house_id']); $this->assertSame(22, $item['sensor_id']); $this->assertSame('House not recorded', $item['house_name']);
+            $this->assertNull($item['poultry_house_id']); $this->assertSame(22, $item['sensor_id']); $this->assertSame('Farm-level reading', $item['house_name']);
         }
         $this->assertSame([21, 22], array_column($response->json('data.devices'), 'id'));
         $this->getJson('/api/farms/1/house-readings?sensor_id=23')->assertNotFound();
@@ -138,7 +138,7 @@ class FarmerReadingHistoryPaginationTest extends TestCase
         Schema::drop('poultry_houses'); Schema::drop('device_assignment_events');
         Schema::table('sensor_readings', function (Blueprint $t) { $t->dropColumn(['poultry_house_id', 'assignment_event_id']); });
         $this->getJson('/api/farms/1/house-readings?poultry_house_id=unknown')->assertOk()->assertJsonPath('data.total', 61)
-            ->assertJsonPath('data.items.0.poultry_house_id', null)->assertJsonPath('data.items.0.house_name', 'House not recorded');
+            ->assertJsonPath('data.items.0.poultry_house_id', null)->assertJsonPath('data.items.0.house_name', 'Farm-level reading');
         $this->getJson('/api/farms/1/house-readings?poultry_house_id=11')->assertNotFound();
     }
 

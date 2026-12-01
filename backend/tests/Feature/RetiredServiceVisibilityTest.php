@@ -120,7 +120,7 @@ class RetiredServiceVisibilityTest extends TestCase
         $unpaged = $this->getJson('/api/admin/service-requests')->assertOk()->json('data');
         $this->assertCount(15, $unpaged);
         $this->assertContains(ServiceTypes::FARM_BIOSECURITY, array_column($unpaged, 'service_type'));
-        $this->getJson('/api/admin/farms/1/service-requests?per_page=100')->assertOk()->assertJsonPath('data.total', 13);
+        $this->getJson('/api/admin/farms/1/service-requests?per_page=100')->assertOk()->assertJsonPath('data.total', 3);
         $this->assertSame($before, $this->rows());
         foreach ($queries as $query) $this->assertDoesNotMatchRegularExpression('/^\s*(insert|update|delete|replace|alter|drop)\b/i', $query);
         Http::assertNothingSent(); Mail::assertNothingOutgoing();
@@ -174,8 +174,10 @@ class RetiredServiceVisibilityTest extends TestCase
                 Notification::create(['user_id' => $user->id, 'title' => 'Fixture notice', 'message' => $message, 'type' => $type, 'link' => $link]);
             }
             $this->actingAs($user, 'sanctum'); $before = $this->rows();
-            $response = $this->getJson('/api/notifications?limit=1')->assertOk()->assertJsonPath('total_count', 3)
-                ->assertJsonPath('unread_count', 3)->assertJsonPath('has_more', true);
+            // Staff and Super Admin also suppress routine request updates.
+            $visibleCount = in_array($role, ['admin', 'super_admin'], true) ? 2 : 3;
+            $response = $this->getJson('/api/notifications?limit=1')->assertOk()->assertJsonPath('total_count', $visibleCount)
+                ->assertJsonPath('unread_count', $visibleCount)->assertJsonPath('has_more', true);
             $this->assertEmpty(array_intersect($hidden, array_column($response->json('data'), 'id')));
             $this->assertSame($before, $this->rows());
             foreach ($hidden as $id) $this->patchJson('/api/notifications/'.$id.'/read')->assertNotFound();

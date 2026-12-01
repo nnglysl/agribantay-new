@@ -3,12 +3,15 @@
 namespace Database\Seeders;
 
 use Illuminate\Database\Seeder;
+use Database\Seeders\Support\DemoSeederGuard;
+use Database\Seeders\Support\DemoFixtureData;
 use App\Models\SensorReading;
 
 class SensorReadingSeeder extends Seeder
 {
     public function run(): void
     {
+        DemoSeederGuard::assertActive();
         $readings = [
             [
                 'farm_id'            => 1,
@@ -61,6 +64,7 @@ class SensorReadingSeeder extends Seeder
         ];
 
         foreach ($readings as $reading) {
+            $reading['farm_id'] = DemoFixtureData::farm($reading['farm_id'])->id;
             SensorReading::create($reading);
         }
     }
